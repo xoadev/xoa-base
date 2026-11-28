@@ -8,9 +8,9 @@ SHELL_FILES ?= $(shell git ls-files '*.sh')
 shell-lint: ## shellcheck and shfmt over the shell scripts
 	$(call xoa-require,shellcheck,0.9.0,apt install shellcheck or https://github.com/koalaman/shellcheck#installing)
 	$(call xoa-require,shfmt,3.8.0,https://github.com/mvdan/sh#shfmt)
-	@shellcheck $(SHELL_FILES)
-	@shfmt --diff $(SHELL_FILES)
+	$(if $(SHELL_FILES),@shellcheck $(SHELL_FILES))
+	$(if $(SHELL_FILES),@shfmt --diff $(SHELL_FILES))
 
 shell-format: ## Apply shfmt's layout to the shell scripts
 	$(call xoa-require,shfmt,3.8.0,https://github.com/mvdan/sh#shfmt)
-	@shfmt --write $(SHELL_FILES)
+	$(if $(SHELL_FILES),@shfmt --write $(SHELL_FILES))
