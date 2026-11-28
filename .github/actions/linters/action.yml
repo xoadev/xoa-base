@@ -37,7 +37,7 @@ runs:
         tar -xzf "$RUNNER_TEMP/rumdl.tgz" -C "$RUNNER_TEMP/bin" rumdl
         echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
-    - name: yamllint and zizmor
+    - name: yamllint, zizmor and ruff
       shell: bash
       env:
         REQUIREMENTS: ${{ github.action_path }}/../../../lint/requirements.txt
