@@ -82,6 +82,8 @@ on:
 permissions:
   contents: read
 
+# Run by hand here, a workflow_call's inputs are not there at all, and null == false in an expression:
+# `format('{0}', input) != 'false'` is what tells an input left out from one set to false.
 concurrency:
   group: release-${{ github.repository }}-${{ inputs.tag-prefix || 'v' }}
   cancel-in-progress: false
@@ -105,7 +107,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PREFIX: ${{ inputs.tag-prefix || 'v' }}
-          PUBLISH: ${{ inputs.publish != false }}
+          PUBLISH: ${{ format('{0}', inputs.publish) != 'false' }}
         run: |
           tag=$(gh release list --limit 100 --json tagName,isDraft \
             --jq "[.[] | select(.isDraft and (.tagName | startswith(\"$PREFIX\")))][0].tagName // empty")
@@ -151,7 +153,7 @@ jobs:
       # The usual gate, read and not run again: the draft's commit is main's, and its check ran when it got there.
       # Right after a merge it may still be running: then this waits.
       - name: The check of this commit is green
-        if: inputs.publish && inputs.check != ''
+        if: format('{0}', inputs.publish) != 'false' && inputs.check != ''
         env:
           GH_TOKEN: ${{ github.token }}
           CHECK: ${{ inputs.check }}
@@ -208,7 +210,7 @@ jobs:
     needs: [what, build]
     # A release alone has no build: skipped is fine, failed is not.
     if: >-
-      always() && inputs.publish != false && needs.what.result == 'success'
+      always() && format('{0}', inputs.publish) != 'false' && needs.what.result == 'success'
       && (needs.build.result == 'success' || needs.build.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -223,7 +225,7 @@ jobs:
       TAG: ${{ needs.what.outputs.tag }}
       SHA: ${{ needs.what.outputs.sha }}
       VERSION: ${{ needs.what.outputs.version }}
-      LATEST: ${{ inputs.latest != false }}
+      LATEST: ${{ format('{0}', inputs.latest) != 'false' }}
     outputs:
       tag: ${{ steps.published.outputs.tag }}
       version: ${{ steps.published.outputs.version }}
@@ -325,7 +327,7 @@ jobs:
           echo "published: $TAG at $SHA"
 
       - name: The image is the latest
-        if: steps.files.outputs.image == 'true' && inputs.latest != false
+        if: steps.files.outputs.image == 'true' && format('{0}', inputs.latest) != 'false'
         env:
           IMAGE: ${{ steps.image.outputs.name }}
         run: skopeo copy --all --quiet --preserve-digests "docker://$IMAGE:$VERSION" "docker://$IMAGE:latest"
