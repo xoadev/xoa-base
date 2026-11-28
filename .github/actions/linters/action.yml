@@ -3,9 +3,10 @@
 #
 #   - uses: xoadev/xoa-base/.github/actions/linters@<sha> # vX.Y.Z
 #
-# Go checks each module against go.sum's database, typos' and rumdl's archives against their sha256, and pip installs
-# lint/requirements.txt only with the hashes it lists. shellcheck is already on GitHub's runners. Each step adds to
-# GITHUB_PATH a folder of the runner's own, never a value from the event: zizmor's github-env is ignored there.
+# Go checks each module against go.sum's database, typos', rumdl's and hadolint's downloads against their sha256,
+# and pip installs lint/requirements.txt only with the hashes it lists. shellcheck is already on GitHub's runners.
+# Each step adds to GITHUB_PATH a folder of the runner's own, never a value from the event: zizmor's github-env is
+# ignored there.
 name: XOA linters
 description: Install the linters xoa-base's lint/*.mk need, at pinned versions
 
@@ -21,7 +22,7 @@ runs:
         go install github.com/google/yamlfmt/cmd/yamlfmt@v0.21.0
         echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
-    - name: typos and rumdl
+    - name: typos, rumdl and hadolint
       shell: bash
       run: | # zizmor: ignore[github-env]
         mkdir -p "$RUNNER_TEMP/bin"
@@ -35,6 +36,11 @@ runs:
         sha256=47acba7706ff7a57aa38ecacde5953dacd411feca4d36e2d6c994b1a33253ec4
         echo "$sha256  $RUNNER_TEMP/rumdl.tgz" | sha256sum -c --quiet
         tar -xzf "$RUNNER_TEMP/rumdl.tgz" -C "$RUNNER_TEMP/bin" rumdl
+        curl -fsSL --proto '=https' -o "$RUNNER_TEMP/bin/hadolint" \
+          https://github.com/hadolint/hadolint/releases/download/v2.15.1/hadolint-linux-x86_64
+        sha256=c7187db94eeeeca956519a6af171adc31453941a1e777961f6e680f697c8c507
+        echo "$sha256  $RUNNER_TEMP/bin/hadolint" | sha256sum -c --quiet
+        chmod 0755 "$RUNNER_TEMP/bin/hadolint"
         echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
     - name: yamllint, zizmor and ruff
