@@ -69,7 +69,7 @@ test: image-check
 
 An image compiled in stages that cannot cross-compile builds each architecture on its own runner
 rather than under emulation: two jobs, one with `platforms: linux/arm64` and
-`runs-on: '"ubuntu-24.04-arm"'`.
+`big-runner: '"ubuntu-24.04-arm"'`.
 
 **`lint/`**: the project includes the linters it needs the same way
 (`include .xoa-base/$(XOA_BASE)/lint/markdown.mk`, and so on) and puts their targets in its `lint`.
@@ -93,11 +93,13 @@ and image (its first lines show how). A project whose image is built with `conta
 publishes it with `image-release.yml` instead. One that releases several things calls both with
 a `tag-prefix` each.
 
-**Runners**: the workflows run on GitHub's unless the calling repository is private and its
-organization (or the repository) sets the Actions variable `SELF_HOSTED_RUNNER` to its own runners'
-labels as JSON, such as `["xoa-selfhosted","x64"]`; those that need Docker take
-`SELF_HOSTED_DOCKER_RUNNER` first. A public repository never runs on them, since its pull requests
-come from anyone. The `runs-on` input overrides all of this.
+**Runners**: each job runs on one of two sizes. The light one (the title, the drafts, a release
+alone, the website's check) needs only bash, git, gh and curl; the big one builds the project or
+needs Docker (an image, a release's build, publishing its image). A project passes each as JSON in
+the inputs `light-runner` and `big-runner`, such as `'["xoa-selfhosted","x64"]'`. Without them, a
+private repository takes the Actions variables `LIGHT_RUNNER` and `BIG_RUNNER` of its organization
+or its own, and anything else runs on GitHub's: a public repository's pull requests come from
+anyone, so it never takes an organization's runners unless it names them itself.
 
 ## Development
 

@@ -32,8 +32,10 @@ on:
       platforms:
         type: string
         default: linux/amd64,linux/arm64
-      runs-on:
-        description: The build's runner, as JSON; empty picks as image.yml does
+      big-runner:
+        description: >-
+          The runner of the jobs that need Docker or build the project, as JSON (a label, or a list of labels).
+          Empty: the Actions variable BIG_RUNNER in a private repository, and GitHub's otherwise (README, Runners).
         type: string
         default: ""
 
@@ -45,9 +47,9 @@ jobs:
   # hold one that writes. It checks the image and builds every platform into one OCI archive.
   build:
     runs-on: >-
-      ${{ inputs.runs-on != '' && fromJSON(inputs.runs-on)
-        || (github.event.repository.private && (vars.SELF_HOSTED_DOCKER_RUNNER || vars.SELF_HOSTED_RUNNER)
-          && fromJSON(vars.SELF_HOSTED_DOCKER_RUNNER || vars.SELF_HOSTED_RUNNER) || 'ubuntu-latest') }}
+      ${{ inputs.big-runner != '' && fromJSON(inputs.big-runner)
+        || (github.event.repository.private && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER))
+        || 'ubuntu-latest' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -82,7 +84,10 @@ jobs:
   # Only skopeo and the signing tool, on what build made: nothing is compiled or run here while the token can write.
   publish:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: >-
+      ${{ inputs.big-runner != '' && fromJSON(inputs.big-runner)
+        || (github.event.repository.private && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER))
+        || 'ubuntu-latest' }}
     timeout-minutes: 15
     permissions:
       contents: read
