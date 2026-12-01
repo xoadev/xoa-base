@@ -20,11 +20,10 @@ on:
         description: The make target that checks it
         type: string
         default: web-check
-      runs-on:
+      light-runner:
         description: >-
-          The runner, as JSON (a label, or a list of labels). Empty: a private repository runs on its organization's
-          own runners, the JSON labels in its Actions variable SELF_HOSTED_RUNNER, and anything else on GitHub's,
-          since a public repository's pull requests come from anyone.
+          The runner of the jobs that need only bash, git, gh and curl, as JSON (a label, or a list of labels).
+          Empty: the Actions variable LIGHT_RUNNER in a private repository, and GitHub's otherwise (README, Runners).
         type: string
         default: ""
 
@@ -34,9 +33,9 @@ permissions:
 jobs:
   check:
     runs-on: >-
-      ${{ inputs.runs-on != '' && fromJSON(inputs.runs-on)
-        || (github.event.repository.private && (vars.SELF_HOSTED_RUNNER) && fromJSON(vars.SELF_HOSTED_RUNNER)
-          || 'ubuntu-latest') }}
+      ${{ inputs.light-runner != '' && fromJSON(inputs.light-runner)
+        || (github.event.repository.private && vars.LIGHT_RUNNER && fromJSON(vars.LIGHT_RUNNER))
+        || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

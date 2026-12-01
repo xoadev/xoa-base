@@ -62,10 +62,16 @@ on:
         description: The workflow that must be green on the draft's commit before an artifact is built from it
         type: string
         default: check.yml
-      runs-on:
+      light-runner:
         description: >-
-          The build's runner, as JSON. Empty: a private repository's own runners with Docker
-          (SELF_HOSTED_DOCKER_RUNNER, or else SELF_HOSTED_RUNNER), and GitHub's for anything else.
+          The runner of the jobs that need only bash, git, gh and curl, as JSON (a label, or a list of labels).
+          Empty: the Actions variable LIGHT_RUNNER in a private repository, and GitHub's otherwise (README, Runners).
+        type: string
+        default: ""
+      big-runner:
+        description: >-
+          The runner of the jobs that need Docker or build the project, as JSON (a label, or a list of labels).
+          Empty: the Actions variable BIG_RUNNER in a private repository, and GitHub's otherwise (README, Runners).
         type: string
         default: ""
     outputs:
@@ -92,7 +98,10 @@ jobs:
   # The draft: its tag, version and commit. Only gh, with a token that writes, because a draft is not visible to one
   # that only reads.
   what:
-    runs-on: ubuntu-latest
+    runs-on: >-
+      ${{ inputs.light-runner != '' && fromJSON(inputs.light-runner)
+        || (github.event.repository.private && vars.LIGHT_RUNNER && fromJSON(vars.LIGHT_RUNNER))
+        || 'ubuntu-latest' }}
     timeout-minutes: 5
     permissions:
       contents: write # see the draft
@@ -135,9 +144,9 @@ jobs:
     needs: what
     if: inputs.build != ''
     runs-on: >-
-      ${{ inputs.runs-on != '' && fromJSON(inputs.runs-on)
-        || (github.event.repository.private && (vars.SELF_HOSTED_DOCKER_RUNNER || vars.SELF_HOSTED_RUNNER)
-          && fromJSON(vars.SELF_HOSTED_DOCKER_RUNNER || vars.SELF_HOSTED_RUNNER) || 'ubuntu-latest') }}
+      ${{ inputs.big-runner != '' && fromJSON(inputs.big-runner)
+        || (github.event.repository.private && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER))
+        || 'ubuntu-latest' }}
     timeout-minutes: 120
     permissions:
       contents: read
@@ -212,7 +221,15 @@ jobs:
     if: >-
       always() && format('{0}', inputs.publish) != 'false' && needs.what.result == 'success'
       && (needs.build.result == 'success' || needs.build.result == 'skipped')
-    runs-on: ubuntu-latest
+    # An image is pushed with skopeo, which a light runner may lack.
+    runs-on: >-
+      ${{ inputs.image && (
+          inputs.big-runner != '' && fromJSON(inputs.big-runner)
+            || (github.event.repository.private && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER))
+            || 'ubuntu-latest')
+        || (inputs.light-runner != '' && fromJSON(inputs.light-runner)
+            || (github.event.repository.private && vars.LIGHT_RUNNER && fromJSON(vars.LIGHT_RUNNER))
+            || 'ubuntu-latest') }}
     timeout-minutes: 15
     permissions:
       contents: write # the draft's files, and publishing it
