@@ -1,6 +1,9 @@
 # From github.com/xoadev/xoa-base (lint/yamlfmt.yml): yamlfmt's layout for lint/yaml.mk, the one prettier wrote
 # before it: two spaces, the blank lines kept, and lists indented under their key. Trailing spaces are
 # editorconfig-checker's (its trim would also strip a block scalar's last newline).
+# ponytail: a flow mapping or list written over several lines is joined into one, and a comment after its last item
+# leaves that item's comma before the closing brace (yamlfmt 0.21.0), which yamllint then refuses: the comment goes
+# above the line. Data written by hand reads better as block style, which keeps its lines.
 formatter:
   type: basic
   indent: 2
