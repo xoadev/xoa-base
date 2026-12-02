@@ -20,10 +20,24 @@ the plugin imports every module:
   Policy needs beyond `'self'` and exact HTTPS origins, which the check refuses otherwise, is
   declared to it with its reason: `site.use(xoa({ csp: { "img-src": ["data:"] } }))`, for the blank
   tiles a map library writes.
+
 - Its `_data.ts` reads the prose with `loadContent({ root, languages, defaultLanguage })` from
   `xoa-web/mod.ts`.
-- `deno task a11y` checks the built site in a browser, which `deno task browser` installs once.
+
+- `deno task a11y` checks the built site in a browser, which `deno task browser` installs once. What
+  axe should leave out, because it is not the site's to fix, goes to `a11y()` as selectors with
+  their reason, from a script the task runs instead of the line above:
+
+  ```ts
+  import { a11y } from "xoa-web/mod.ts";
+  // The YouTube player's markup is Google's.
+  await a11y("_site", { exclude: ['iframe[src^="https://www.youtube-nocookie.com/"]'] });
+  ```
+
+  A console error counts only when the site's own origin writes it: an embedded player's is not.
+
 - The modules share the site's `lume/`, so the site's Lume is theirs too.
+
 - Dependabot moves the site's own JSR and npm dependencies with its `deno` ecosystem over the site's
   folder, and the commit of `xoa-web/` with `github-actions`, through the workflows (the plugin
   fails a build whose `deno.json` is left behind). Lume comes from `deno.land/x`, which Dependabot
