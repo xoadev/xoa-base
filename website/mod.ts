@@ -12,7 +12,7 @@ import standard from "npm:stylelint-config-standard@40.0.0";
 import { checkSeo } from "./seo.ts";
 
 export { loadContent } from "./content.ts";
-export { a11y, installBrowser } from "./a11y.ts";
+export { a11y, type A11yOptions, installBrowser } from "./a11y.ts";
 
 const html = new HtmlValidate({
   extends: ["html-validate:recommended", "html-validate:a11y"],
