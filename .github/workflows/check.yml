@@ -60,3 +60,10 @@ jobs:
     uses: ./.github/workflows/image.yml
     with:
       target: image-test
+
+  infra:
+    # Editing the description re-runs the workflow for the title only.
+    if: github.event.action != 'edited'
+    uses: ./.github/workflows/infra.yml
+    with:
+      directory: test/infra

@@ -1,0 +1,154 @@
+# A project's infrastructure in OpenTofu, called from a project's workflow by SHA:
+#
+#   on:
+#     pull_request:
+#       paths: [infra/**, .github/workflows/infra.yml]
+#     push:
+#       branches: [main]
+#       paths: [infra/**, .github/workflows/infra.yml]
+#     schedule:
+#       - cron: "43 7 * * 1"
+#     workflow_dispatch:
+#   jobs:
+#     infra:
+#       permissions:
+#         contents: read
+#         id-token: write # the OIDC token the cloud's identity is taken with
+#       uses: xoadev/xoa-base/.github/workflows/infra.yml@<sha> # vX.Y.Z
+#       with:
+#         operation: >-
+#           ${{ github.event_name == 'schedule' && 'check'
+#             || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && 'apply' || 'lint' }}
+#         google-workload-identity-provider: ${{ vars.GCP_INFRA_WORKLOAD_IDENTITY_PROVIDER }}
+#         google-service-account: ${{ vars.GCP_INFRA_SERVICE_ACCOUNT }}
+#
+# Every run lints the configuration and checks its provider lock, without credentials: a missing or stale lock fails,
+# and the right one is the run's `terraform-lock` artifact. `apply` and `check` then take the cloud's identity and run
+# the project's `make infra-apply` or `make infra-check`, from infra/infra.mk; the cloud's provider is the only part of
+# this workflow that is not OpenTofu's, one input per provider.
+name: infra
+
+on:
+  workflow_call:
+    inputs:
+      directory:
+        description: The OpenTofu configuration's folder, INFRA in the Makefile
+        type: string
+        default: infra
+      operation:
+        description: "lint (always run first), apply (make infra-apply) or check (make infra-check, an empty plan)"
+        type: string
+        default: lint
+      variables:
+        description: >-
+          The configuration's input variables that are not secret, as a JSON object (`{"name": "value"}`), each
+          passed as TF_VAR_<name>
+        type: string
+        default: "{}"
+      google-workload-identity-provider:
+        description: Google Cloud's workload identity provider the identity is taken through, for apply and check
+        type: string
+        default: ""
+      google-service-account:
+        description: The Google Cloud service account that applies the configuration, for apply and check
+        type: string
+        default: ""
+      light-runner:
+        description: >-
+          The runner of the jobs that need only bash, git, gh and curl, as JSON (a label, or a list of labels).
+          Empty: the Actions variable LIGHT_RUNNER in a private repository, and GitHub's otherwise (README, Runners).
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: >-
+      ${{ inputs.light-runner != '' && fromJSON(inputs.light-runner)
+        || (github.event.repository.private && vars.LIGHT_RUNNER && fromJSON(vars.LIGHT_RUNNER))
+        || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    outputs:
+      tofu: ${{ steps.version.outputs.tofu }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The version versions.tf pins, the one place it is written.
+      - id: version
+        env:
+          DIRECTORY: ${{ inputs.directory }}
+        run: |
+          version=$(sed -n 's/^ *required_version *= *"= *\([0-9.]*\)".*/\1/p' "$DIRECTORY/versions.tf")
+          test -n "$version" || { echo "::error::$DIRECTORY/versions.tf pins no required_version = \"= X.Y.Z\""; exit 1; }
+          echo "tofu=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: ${{ steps.version.outputs.tofu }}
+          tofu_wrapper: false
+
+      - name: make infra-lock
+        env:
+          DIRECTORY: ${{ inputs.directory }}
+        run: make infra-lock INFRA="$DIRECTORY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: terraform-lock
+          path: ${{ inputs.directory }}/.terraform.lock.hcl
+          include-hidden-files: true
+          if-no-files-found: ignore
+
+      - name: The committed lock is that one
+        env:
+          DIRECTORY: ${{ inputs.directory }}
+        run: |
+          changed=$(git status --porcelain -- "$DIRECTORY/.terraform.lock.hcl")
+          test -z "$changed" || { echo "::error::commit the terraform-lock artifact as $DIRECTORY/.terraform.lock.hcl"; exit 1; }
+
+      - name: make infra-lint
+        env:
+          DIRECTORY: ${{ inputs.directory }}
+        run: make infra-lint INFRA="$DIRECTORY"
+
+  run:
+    needs: lint
+    if: inputs.operation == 'apply' || inputs.operation == 'check'
+    runs-on: >-
+      ${{ inputs.light-runner != '' && fromJSON(inputs.light-runner)
+        || (github.event.repository.private && vars.LIGHT_RUNNER && fromJSON(vars.LIGHT_RUNNER))
+        || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # the OIDC token the cloud's identity is taken with
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: ${{ needs.lint.outputs.tofu }}
+          tofu_wrapper: false
+
+      - if: inputs.google-workload-identity-provider != ''
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ inputs.google-workload-identity-provider }}
+          service_account: ${{ inputs.google-service-account }}
+
+      - name: make infra-${{ inputs.operation }}
+        env:
+          DIRECTORY: ${{ inputs.directory }}
+          OPERATION: ${{ inputs.operation }}
+          VARIABLES: ${{ inputs.variables }}
+        run: |
+          while IFS=$'\t' read -r name value; do
+            [ -n "$name" ] && export "TF_VAR_$name=$value"
+          done < <(python3 -c 'import json, os; [print(f"{k}\t{v}") for k, v in json.loads(os.environ["VARIABLES"]).items()]')
+          make "infra-$OPERATION" INFRA="$DIRECTORY"

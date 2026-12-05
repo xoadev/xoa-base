@@ -7,6 +7,7 @@ credentials.
 | ------------ | ------------------------------------------------------------------------- |
 | `website/`   | A static Lume site; what it checks, in `website/mod.ts` and `a11y.ts`     |
 | `container/` | A container image; what it checks, in `container/image.mk` and `image.sh` |
+| `infra/`     | A project's infrastructure in OpenTofu; its targets, in `infra/infra.mk`  |
 | `lint/`      | The linters any repository may need, one `.mk` each                       |
 | `base.mk`    | What every Makefile shares: bash with pipefail and `make help`            |
 
@@ -84,6 +85,14 @@ one is missing or too old. `editorconfig.mk` checks the project's own `.editorco
 targets, included like the others: how, and the format of the site's prose it reads, in
 [`website/README.md`](website/README.md).
 
+**`infra/`**: a project whose cloud is declared in OpenTofu includes `infra/infra.mk` and calls
+`.github/workflows/infra.yml` from its own workflow, as that file's first lines show: every change
+is linted and its provider lock checked without credentials, `apply` runs on demand and `check` on
+a schedule, and a plan that destroys or replaces anything stops for a person
+(`make infra-apply ALLOW_DESTROY=1`). Its configuration's `versions.tf` pins OpenTofu with
+`required_version = "= X.Y.Z"`, the one place that version is written. Only taking the cloud's
+identity is particular to a provider: one input per provider, Google Cloud's today.
+
 **Releases** are this repository's own workflows too. `release-draft.yml` rewrites, on every push to
 `main`, the draft of the next version that convco reads in the Conventional Commits; `release.yml`,
 run by hand, publishes it and makes its tag. A project calls them the same way, the draft from a
@@ -94,12 +103,13 @@ publishes it with `image-release.yml` instead. One that releases several things 
 a `tag-prefix` each.
 
 **Runners**: each job runs on one of two sizes. The light one (the title, the drafts, a release
-alone, the website's check) needs only bash, git, gh and curl; the big one builds the project or
-needs Docker (an image, a release's build, publishing its image). A project passes each as JSON in
-the inputs `light-runner` and `big-runner`, such as `'["xoa-selfhosted","x64"]'`. Without them, a
-private repository takes the Actions variables `LIGHT_RUNNER` and `BIG_RUNNER` of its organization
-or its own, and anything else runs on GitHub's: a public repository's pull requests come from
-anyone, so it never takes an organization's runners unless it names them itself.
+alone, the website's check, the infrastructure's) needs only bash, git, gh and curl; the big one
+builds the project or needs Docker (an image, a release's build, publishing its image). A project
+passes each as JSON in the inputs `light-runner` and `big-runner`, such as
+`'["xoa-selfhosted","x64"]'`. Without them, a private repository takes the Actions variables
+`LIGHT_RUNNER` and `BIG_RUNNER` of its organization or its own, and anything else runs on GitHub's:
+a public repository's pull requests come from anyone, so it never takes an organization's runners
+unless it names them itself.
 
 ## Development
 

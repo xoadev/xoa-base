@@ -1,7 +1,7 @@
 # xoa-base — task runner. CI runs `make check` across its jobs (check.yml), plus fetch-test and image-test.
 include base.mk
 # The generic linters, as a project includes them; container/image.mk below brings hadolint.
-include lint/markdown.mk lint/yaml.mk lint/shell.mk lint/actions.mk lint/typos.mk lint/editorconfig.mk
+include lint/markdown.mk lint/yaml.mk lint/shell.mk lint/actions.mk lint/typos.mk lint/editorconfig.mk lint/python.mk
 
 # The website's checks are a Lume plugin and a script, which the test site imports as a project's site does: its
 # build runs them, and its a11y task the accessibility check. A copy in build/ is what gets built and broken.
@@ -19,21 +19,30 @@ IMAGE_CONTEXT := test/image
 IMAGE_CHECK = test "$$($$IMAGE_RUN "$$IMAGE" sh -c 'echo ok > /data/probe && busybox cat /data/probe')" = ok
 include container/image.mk
 
-.PHONY: check lint test format content-test fetch-test web-test image-policy-test image-test
+# The infrastructure's targets over a configuration with no provider, which needs no credentials; infra.yml runs them.
+INFRA := test/infra
+include infra/infra.mk
+
+.PHONY: check lint test format content-test fetch-test web-test image-policy-test image-test infra-test
 
 check: lint test ## Everything CI runs but the image check, which needs Docker
 	@echo "check: OK"
 
-lint: md-lint yaml-lint shell-lint actions-lint typos-lint editorconfig-lint ## The Markdown, YAML, shell scripts and workflows, and the checks' sources
+lint: md-lint yaml-lint shell-lint actions-lint typos-lint editorconfig-lint python-lint ## The Markdown, YAML, shell scripts, workflows and Python, and the checks' sources
 	@deno fmt --check test/*.ts
 	@deno lint test/*.ts
 	@cd $(CHECKS_WEB) && deno fmt --check && deno lint
 
-format: md-format yaml-format shell-format ## Format the Markdown, the YAML and the checks' sources
+format: md-format yaml-format shell-format python-format ## Format the Markdown, the YAML, the Python and the checks' sources
 	@deno fmt test/*.ts
 	@cd $(CHECKS_WEB) && deno fmt
 
-test: content-test web-test image-policy-test ## The website's checks over the test site, and the image policy over the test Dockerfiles
+test: content-test web-test image-policy-test infra-test ## The website's checks over the test site, the image policy over the test Dockerfiles, and the plan check
+
+infra-test: ## plan_destroys.py's doctests, and a destroying plan stopping infra-apply
+	@python3 -m doctest infra/plan_destroys.py
+	@echo '{"resource_changes": [{"address": "x", "change": {"actions": ["delete"]}}]}' | \
+	  { ! python3 infra/plan_destroys.py 2>/dev/null; } && echo "infra: OK"
 
 # The test site is monolingual; the bilingual one is the same with test/site-en.yml added and its home translated.
 content-test: ## The tests of content.ts (pages, sections, items, collections, languages) and of the modules' pinned versions
