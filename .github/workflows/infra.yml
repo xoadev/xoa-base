@@ -60,11 +60,10 @@ on:
         type: string
         default: ""
 
-permissions:
-  contents: read
-
 jobs:
   lint:
+    permissions:
+      contents: read
     runs-on: >-
       ${{ inputs.light-runner != '' && fromJSON(inputs.light-runner)
         || (github.event.repository.private && vars.LIGHT_RUNNER && fromJSON(vars.LIGHT_RUNNER))
@@ -83,7 +82,10 @@ jobs:
           DIRECTORY: ${{ inputs.directory }}
         run: |
           version=$(sed -n 's/^ *required_version *= *"= *\([0-9.]*\)".*/\1/p' "$DIRECTORY/versions.tf")
-          test -n "$version" || { echo "::error::$DIRECTORY/versions.tf pins no required_version = \"= X.Y.Z\""; exit 1; }
+          if [ -z "$version" ]; then
+            echo "::error::$DIRECTORY/versions.tf pins no OpenTofu: required_version = \"= X.Y.Z\""
+            exit 1
+          fi
           echo "tofu=$version" >> "$GITHUB_OUTPUT"
 
       - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
@@ -108,14 +110,19 @@ jobs:
           DIRECTORY: ${{ inputs.directory }}
         run: |
           changed=$(git status --porcelain -- "$DIRECTORY/.terraform.lock.hcl")
-          test -z "$changed" || { echo "::error::commit the terraform-lock artifact as $DIRECTORY/.terraform.lock.hcl"; exit 1; }
+          if [ -n "$changed" ]; then
+            echo "::error::commit the terraform-lock artifact as $DIRECTORY/.terraform.lock.hcl"
+            exit 1
+          fi
 
       - name: make infra-lint
         env:
           DIRECTORY: ${{ inputs.directory }}
         run: make infra-lint INFRA="$DIRECTORY"
 
-  run:
+  # No permissions of its own: it takes the caller's, which grants id-token to apply or check. Asking for it here would
+  # keep the whole workflow from starting in a caller that only lints, as GitHub checks it before any `if:`.
+  run: # zizmor: ignore[excessive-permissions]
     needs: lint
     if: inputs.operation == 'apply' || inputs.operation == 'check'
     runs-on: >-
@@ -123,9 +130,6 @@ jobs:
         || (github.event.repository.private && vars.LIGHT_RUNNER && fromJSON(vars.LIGHT_RUNNER))
         || 'ubuntu-latest' }}
     timeout-minutes: 20
-    permissions:
-      contents: read
-      id-token: write # the OIDC token the cloud's identity is taken with
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -148,7 +152,10 @@ jobs:
           OPERATION: ${{ inputs.operation }}
           VARIABLES: ${{ inputs.variables }}
         run: |
+          # Each input variable as TF_VAR_<name>, one per line from the JSON object.
+          pairs='import json, os
+          for name, value in json.loads(os.environ["VARIABLES"]).items(): print(f"{name}\t{value}")'
           while IFS=$'\t' read -r name value; do
             [ -n "$name" ] && export "TF_VAR_$name=$value"
-          done < <(python3 -c 'import json, os; [print(f"{k}\t{v}") for k, v in json.loads(os.environ["VARIABLES"]).items()]')
+          done < <(python3 -c "$pairs")
           make "infra-$OPERATION" INFRA="$DIRECTORY"
