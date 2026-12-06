@@ -68,6 +68,10 @@ lint: image-lint
 test: image-check
 ```
 
+Its arm64 check starts the image under QEMU, which `image.yml` registers for the job. A runner
+whose host registers it already passes `qemu: false`: registering it again from inside a rootless
+engine hides the host's (`binfmt_misc` is per user namespace), and arm64 images stop starting.
+
 An image compiled in stages that cannot cross-compile builds each architecture on its own runner
 rather than under emulation: two jobs, one with `platforms: linux/arm64` and
 `big-runner: '"ubuntu-24.04-arm"'`.
