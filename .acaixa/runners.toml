@@ -3,9 +3,10 @@
 # The dispatcher reads this file from main: a class must be here before a workflow's runs-on names it.
 # A fork's pull request never runs here: the dispatcher refuses it, and the workflows give it GitHub's runners.
 
-# From the catalog of xoa's machines, at its version: the linters lint/*.mk run, with hadolint and
-# the Python whose cache gives yamllint; Deno and Playwright's browser for the website's checks;
-# OpenTofu for the infra's; Docker with buildx for the image's; gh and jq for the release.
+# From the catalog of xoa's machines, at its version: the linters lint/*.mk run, ruff among them,
+# with hadolint and the Python whose cache gives yamllint; Deno and Playwright's browser for the
+# website's checks; OpenTofu for the infra's; Docker with buildx for the image's; gh and jq for the
+# release.
 tools = [
   "actionlint",
   "editorconfig-checker",
@@ -16,6 +17,7 @@ tools = [
   "typos",
   "yamlfmt",
   "zizmor",
+  "ruff",
   "python",
   "deno",
   "playwright-chromium",
@@ -56,9 +58,9 @@ cpus = 2
 engine = true
 
 # What the runner and the jobs reach directly: GitHub, its actions and their downloads; Deno's
-# modules and packages (Lume from deno.land, JSR, npm); and the registries of the test image's bases,
-# Docker Hub and gcr.io. Anything else goes to the central gateway, which refuses what is no
-# destination of a credential.
+# modules and packages (Lume from deno.land, its Vento from jsDelivr, JSR, npm); and the registries
+# of the test image's bases, Docker Hub and gcr.io. Anything else goes to the central gateway,
+# which refuses what is no destination of a credential.
 [network]
 allow = [
   "github.com",
@@ -71,6 +73,7 @@ allow = [
   "release-assets.githubusercontent.com",
   "*.blob.core.windows.net",
   "deno.land",
+  "cdn.jsdelivr.net",
   "jsr.io",
   "registry.npmjs.org",
   "registry-1.docker.io",
