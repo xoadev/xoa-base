@@ -42,16 +42,25 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+      # XOA's runners bring Deno from acaixa's catalog; GitHub's do not, nor one with another version.
+      - name: Deno on the runner
+        id: deno
+        run: echo "version=$(deno --version 2> /dev/null | sed -n '1s/^deno \([0-9.]*\).*/\1/p')" >> "$GITHUB_OUTPUT"
+      - if: steps.deno.outputs.version != '2.9.7'
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
           deno-version: v2.9.7
 
       # The Chromium of the Playwright the site's deno.json pins, through the project's own target. Its system
-      # libraries are the runner's: GitHub's have them, and a self-hosted one brings them in its image.
+      # libraries are the runner's: GitHub's have them, and a self-hosted one brings them in its image. XOA's
+      # runners bring the browser too, from acaixa's catalog, where PLAYWRIGHT_BROWSERS_PATH points.
       - name: Browser
         env:
           WEB: ${{ inputs.directory }}
-        run: make web-browser WEB="$WEB"
+        run: |
+          if [ -z "${PLAYWRIGHT_BROWSERS_PATH:-}" ]; then
+            make web-browser WEB="$WEB"
+          fi
 
       - name: Check
         env:

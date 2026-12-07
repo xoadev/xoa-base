@@ -46,7 +46,8 @@ the plugin imports every module:
 The project's `Makefile` includes `website/web.mk` as it includes the other `.mk` files (the
 repository's README), with the site's folder in `WEB` above it when it is not `web`; its targets, in
 `make help`. CI's `web.yml` calls its `web-browser` and `web-check`, with `WEB` from the workflow's
-`directory` input.
+`directory` input. On XOA's runners, which bring Deno and the browser from acaixa's catalog
+(`PLAYWRIGHT_BROWSERS_PATH`), it installs neither.
 
 A stylesheet the site does not write (a library's, as published) goes in the site's
 `.stylelintignore`, with its reason: Stylelint reads it and leaves the file out.
