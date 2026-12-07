@@ -158,11 +158,16 @@ jobs:
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
 
+      # XOA's runners bring cosign from acaixa's catalog; GitHub's do not, nor one with another version.
+      - name: cosign on the runner
+        id: cosign
+        run: |
+          echo "version=$(cosign version 2> /dev/null | sed -n 's/^GitVersion: *v//p')" >> "$GITHUB_OUTPUT"
       - name: Install cosign (private repository)
-        if: ${{ github.event.repository.private }}
+        if: github.event.repository.private && steps.cosign.outputs.version != '3.1.4'
         uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
         with:
-          cosign-release: v3.1.3
+          cosign-release: v3.1.4
 
       - name: Sign the index and each platform (private repository)
         if: ${{ github.event.repository.private }}
