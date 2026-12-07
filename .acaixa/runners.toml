@@ -18,7 +18,7 @@ tools = [
   "zizmor@1.32.0",
   "python@3.13.18",
   "deno@2.9.7",
-  "playwright-chromium@1248",
+  "playwright-chromium@1255",
   "opentofu@1.13.10",
   "docker@29.10.0",
   "docker-buildx@0.39.1",
