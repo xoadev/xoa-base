@@ -5,8 +5,8 @@
 
 # From the catalog of xoa's machines, at its version: the linters lint/*.mk run, ruff among them,
 # with hadolint and the Python whose cache gives yamllint; Deno and Playwright's browser for the
-# website's checks;
-# OpenTofu for the infra's; Docker with buildx for the image's; gh and jq for the release.
+# website's checks; OpenTofu for the infra's; Docker with buildx for the image's; gh and jq for the
+# release.
 tools = [
   "actionlint",
   "editorconfig-checker",
