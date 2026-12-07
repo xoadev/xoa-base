@@ -56,9 +56,9 @@ cpus = 2
 engine = true
 
 # What the runner and the jobs reach directly: GitHub, its actions and their downloads; Deno's
-# modules and packages (Lume from deno.land, JSR, npm); and the registries of the test image's bases,
-# Docker Hub and gcr.io. Anything else goes to the central gateway, which refuses what is no
-# destination of a credential.
+# modules and packages (Lume from deno.land, its Vento from jsDelivr, JSR, npm); and the registries
+# of the test image's bases, Docker Hub and gcr.io. Anything else goes to the central gateway,
+# which refuses what is no destination of a credential.
 [network]
 allow = [
   "github.com",
@@ -71,6 +71,7 @@ allow = [
   "release-assets.githubusercontent.com",
   "*.blob.core.windows.net",
   "deno.land",
+  "cdn.jsdelivr.net",
   "jsr.io",
   "registry.npmjs.org",
   "registry-1.docker.io",
