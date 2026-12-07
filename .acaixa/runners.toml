@@ -57,15 +57,17 @@ memory = "3g"
 cpus = 2
 engine = true
 
-# What the runner and the jobs reach directly: GitHub, its actions and their downloads; Deno's
-# modules and packages (Lume from deno.land, its Vento from jsDelivr, JSR, npm); and the registries
-# of the test image's bases, Docker Hub and gcr.io. Anything else goes to the central gateway,
-# which refuses what is no destination of a credential.
+# What the runner and the jobs reach directly: GitHub, its actions and their downloads, and its raw
+# files, which fetch-test takes xoa-base from as a project does; Deno's modules and packages (Lume
+# from deno.land, its Vento from jsDelivr, JSR, npm); and the registries of the test image's bases,
+# Docker Hub and gcr.io. Anything else goes to the central gateway, which refuses what is no
+# destination of a credential.
 [network]
 allow = [
   "github.com",
   "api.github.com",
   "codeload.github.com",
+  "raw.githubusercontent.com",
   "*.actions.githubusercontent.com",
   "objects.githubusercontent.com",
   "objects-origin.githubusercontent.com",
