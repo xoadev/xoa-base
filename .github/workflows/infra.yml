@@ -87,8 +87,11 @@ jobs:
             exit 1
           fi
           echo "tofu=$version" >> "$GITHUB_OUTPUT"
+          # XOA's runners bring OpenTofu from acaixa's catalog; GitHub's do not, nor one with another version.
+          echo "runner=$(tofu version 2> /dev/null | sed -n '1s/^OpenTofu v//p')" >> "$GITHUB_OUTPUT"
 
-      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+      - if: steps.version.outputs.runner != steps.version.outputs.tofu
+        uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
         with:
           tofu_version: ${{ steps.version.outputs.tofu }}
           tofu_wrapper: false
@@ -135,7 +138,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+      # XOA's runners bring OpenTofu from acaixa's catalog; GitHub's do not, nor one with another version.
+      - name: OpenTofu on the runner
+        id: tofu
+        run: echo "version=$(tofu version 2> /dev/null | sed -n '1s/^OpenTofu v//p')" >> "$GITHUB_OUTPUT"
+      - if: steps.tofu.outputs.version != needs.lint.outputs.tofu
+        uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
         with:
           tofu_version: ${{ needs.lint.outputs.tofu }}
           tofu_wrapper: false
