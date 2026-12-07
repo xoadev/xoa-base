@@ -10,8 +10,10 @@ is only what working on it adds.
 
 **Stage: in testing**, no project depends on a release yet: anything may break.
 
-- **Nothing here depends on anything private**: no private repository, secret or self-hosted runner.
-  It is public, and its pull requests come from anyone, so its own CI runs on GitHub's runners only.
+- **Nothing a project calls depends on anything private**: no private repository, secret or
+  self-hosted runner; each runner is an input, GitHub's by default. Its own CI runs on acaixa's
+  runners (`.acaixa/runners.toml`), and a fork's pull request, which anyone may open, on GitHub's,
+  never on acaixa's, without the lint.
 - **A change to a check comes with the case that proves it**: a Dockerfile in `test/image/accepted`
   or `test/image/rejected`, or a page of the test site, and the cases that must fail fail for that
   reason.
