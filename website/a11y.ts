@@ -5,13 +5,13 @@
 // Content Security Policy violation shows: one from another origin (an embedded player's) is not the site's to fix.
 // mod.ts exports it, so a site's build already locks its dependencies.
 import { serveDir } from "jsr:@std/http@1.1.0/file-server";
-import { chromium } from "npm:playwright@1.64.1";
+import { chromium } from "npm:playwright@1.65.1";
 import { AxeBuilder } from "npm:@axe-core/playwright@4.14.0";
 
 // The headless Chromium of this Playwright, downloaded once per machine (the site's `deno task browser`).
 export async function installBrowser(): Promise<void> {
   const install = new Deno.Command(Deno.execPath(), {
-    args: ["run", "-A", "npm:playwright@1.64.1", "install", "chromium-headless-shell"],
+    args: ["run", "-A", "npm:playwright@1.65.1", "install", "chromium-headless-shell"],
   });
   Deno.exit((await install.spawn().status).code);
 }
