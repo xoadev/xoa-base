@@ -67,7 +67,21 @@ jobs:
         with:
           platforms: arm64
 
+      # BuildKit's container reads no proxy of its runner's: a runner behind one, as acaixa's are, passes it on, or
+      # BuildKit cannot reach a registry. Read in a step, as `env` in an expression is the workflow's only.
+      - name: BuildKit's proxy
+        id: buildkit
+        run: |
+          {
+            echo 'proxy<<END'
+            for variable in HTTPS_PROXY HTTP_PROXY; do
+              if [ -n "${!variable:-}" ]; then echo "env.$variable=${!variable}"; fi
+            done
+            echo END
+          } >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: ${{ steps.buildkit.outputs.proxy }}
 
       - name: Check and build
         env:
