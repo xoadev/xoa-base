@@ -1,0 +1,7 @@
+# The labels of acaixa's runners, which actionlint cannot know: acaixa's and its classes (.acaixa/runners.toml).
+self-hosted-runner:
+  labels:
+    - acaixa
+    - light
+    - build
+    - image

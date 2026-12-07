@@ -1,6 +1,7 @@
 # Every pull request and push to main: the checks run over the test site and image through the same reusable
-# workflows a project calls. A public repository: GitHub's runners only, never a self-hosted one a fork's pull request
-# could run on.
+# workflows a project calls, on acaixa's runners (.acaixa/runners.toml). A public repository: a fork's pull request
+# never runs there (the dispatcher refuses it), so it takes GitHub's runners instead, without the lint, whose tools
+# only acaixa's catalog brings; as xoa-agents' acaixa-runners skill says.
 name: check
 
 on:
@@ -21,29 +22,20 @@ concurrency:
 jobs:
   title:
     uses: ./.github/workflows/title.yml
+    with:
+      light-runner: ${{ github.event.pull_request.head.repo.fork && '"ubuntu-latest"' || '["acaixa", "light"]' }}
 
   lint:
-    # Editing the description re-runs the workflow for the title only.
-    if: github.event.action != 'edited'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Editing the description re-runs the workflow for the title only; a fork's pull request has no lint.
+    if: github.event.action != 'edited' && !github.event.pull_request.head.repo.fork
+    runs-on: [acaixa, build]
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
-        with:
-          deno-version: v2.9.7
-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: 1.27.2
-          cache: false
-
-      # GitHub's runner brings shellcheck only; this repository's own action, as a public project calls it by SHA.
-      - uses: ./.github/actions/linters
-
+      # The linters and Deno are the catalog's, in the PATH acaixa gives the job.
       - run: make lint content-test image-policy-test fetch-test
 
   web:
@@ -53,6 +45,7 @@ jobs:
     with:
       directory: test/site
       target: web-test
+      light-runner: ${{ github.event.pull_request.head.repo.fork && '"ubuntu-latest"' || '["acaixa", "build"]' }}
 
   image:
     # Editing the description re-runs the workflow for the title only.
@@ -60,6 +53,10 @@ jobs:
     uses: ./.github/workflows/image.yml
     with:
       target: image-test
+      big-runner: ${{ github.event.pull_request.head.repo.fork && '"ubuntu-latest"' || '["acaixa", "image"]' }}
+      # acaixa's machines emulate arm64 already: registering it again inside the job's engine would hide it. GitHub's
+      # runner, for a fork, needs it.
+      qemu: ${{ github.event.pull_request.head.repo.fork == true }}
 
   infra:
     # Editing the description re-runs the workflow for the title only.
@@ -67,3 +64,4 @@ jobs:
     uses: ./.github/workflows/infra.yml
     with:
       directory: test/infra
+      light-runner: ${{ github.event.pull_request.head.repo.fork && '"ubuntu-latest"' || '["acaixa", "build"]' }}
