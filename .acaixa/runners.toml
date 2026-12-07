@@ -1,0 +1,82 @@
+# What xoa-base's jobs on acaixa's runners ask for: a runner made for each job, on a machine of the
+# pool, and destroyed after it. What each field says: https://github.com/xoadev/acaixa/blob/main/docs/dispatch.md
+# The dispatcher reads this file from main: a class must be here before a workflow's runs-on names it.
+# A fork's pull request never runs here: the dispatcher refuses it, and the workflows give it GitHub's runners.
+
+# From the catalog of xoa's machines, by exact version: the linters lint/*.mk run, with hadolint and
+# the Python whose cache gives yamllint; Deno and Playwright's browser for the website's checks;
+# OpenTofu for the infra's; Docker with buildx for the image's; gh and jq for the release.
+tools = [
+  "actionlint@1.7.12",
+  "editorconfig-checker@4.0.2",
+  "hadolint@2.15.1",
+  "rumdl@0.3.5",
+  "shellcheck@0.11.0",
+  "shfmt@3.14.1",
+  "typos@1.52.2",
+  "yamlfmt@0.21.0",
+  "zizmor@1.32.0",
+  "python@3.13.18",
+  "deno@2.9.7",
+  "playwright-chromium@1248",
+  "opentofu@1.13.10",
+  "docker@29.10.0",
+  "docker-buildx@0.39.1",
+  "gh@2.106.0",
+  "jq@1.8.2",
+]
+caches = ["xoa-base-lint"]
+# DOCKER_CONFIG, the tree whose cli-plugins hold the catalog's buildx; PLAYWRIGHT_BROWSERS_PATH, the
+# tree that holds the browser of the Playwright website/deno.jsonc pins.
+env = { DOCKER_CONFIG = "{tree:docker}", PLAYWRIGHT_BROWSERS_PATH = "{tree:playwright}" }
+
+[trees.docker]
+attach = "link"
+
+[trees.playwright]
+attach = "link"
+
+# The title, the release's draft and its publication: git and gh.
+[classes.light]
+image = "localhost/xoadev-build"
+memory = "1g"
+cpus = 1
+
+# The lint, the website's checks in a browser, and the infra's.
+[classes.build]
+image = "localhost/xoadev-build"
+memory = "3g"
+cpus = 2
+
+# The image's check, both architectures, by the job's own Docker.
+[classes.image]
+image = "localhost/xoadev-build"
+memory = "3g"
+cpus = 2
+engine = true
+
+# What the runner and the jobs reach directly: GitHub, its actions and their downloads; Deno's
+# modules and packages (Lume from deno.land, JSR, npm); and the registries of the test image's bases,
+# Docker Hub and gcr.io. Anything else goes to the central gateway, which refuses what is no
+# destination of a credential.
+[network]
+allow = [
+  "github.com",
+  "api.github.com",
+  "codeload.github.com",
+  "*.actions.githubusercontent.com",
+  "objects.githubusercontent.com",
+  "objects-origin.githubusercontent.com",
+  "github-releases.githubusercontent.com",
+  "release-assets.githubusercontent.com",
+  "*.blob.core.windows.net",
+  "deno.land",
+  "jsr.io",
+  "registry.npmjs.org",
+  "registry-1.docker.io",
+  "auth.docker.io",
+  "production.cloudflare.docker.com",
+  "production.cloudfront.docker.com",
+  "gcr.io",
+  "storage.googleapis.com",
+]
