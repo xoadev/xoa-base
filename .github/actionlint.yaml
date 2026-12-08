@@ -3,5 +3,5 @@ self-hosted-runner:
   labels:
     - acaixa
     - light
-    - build
-    - image
+    - medium
+    - docker

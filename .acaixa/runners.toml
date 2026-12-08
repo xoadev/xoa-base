@@ -1,6 +1,7 @@
 # What xoa-base's jobs on acaixa's runners ask for: a runner made for each job, on a machine of the
 # pool, and destroyed after it. What each field says: https://github.com/xoadev/acaixa/blob/main/docs/dispatch.md
-# The dispatcher reads this file from main: a class must be here before a workflow's runs-on names it.
+# The dispatcher reads this file from main. Its jobs take the catalog's runner types (what each gives
+# is the catalog's runners.toml), so this file says no resources.
 # A fork's pull request never runs here: the dispatcher refuses it, and the workflows give it GitHub's runners.
 
 # From the catalog of xoa's machines, at its version: the linters lint/*.mk run, ruff among them,
@@ -37,40 +38,6 @@ attach = "link"
 
 [trees.playwright]
 attach = "link"
-
-# The title, the release's draft and its publication: git and gh.
-[classes.light]
-image = "localhost/xoadev-build"
-memory = "1g"
-cpus = 1
-
-# The lint, the website's checks in a browser, and the infra's.
-[classes.build]
-image = "localhost/xoadev-build"
-memory = "3g"
-cpus = 2
-
-# The image's check, both architectures, by the job's own Docker.
-[classes.image]
-image = "localhost/xoadev-build"
-memory = "3g"
-cpus = 2
-engine = true
-
-# `build` under the name of the catalog's runner type it moves to, for the pull request that
-# moves runs-on to it; that one removes the classes.
-[classes.medium]
-image = "localhost/xoadev-build"
-memory = "3g"
-cpus = 2
-
-# `image` under the name of the catalog's runner type it moves to, for the pull request that
-# moves runs-on to it; that one removes the classes.
-[classes.docker]
-image = "localhost/xoadev-build"
-memory = "3g"
-cpus = 2
-engine = true
 
 # What the runner and the jobs reach directly: GitHub, its actions and their downloads, and its raw
 # files, which fetch-test takes xoa-base from as a project does; Deno's modules and packages (Lume

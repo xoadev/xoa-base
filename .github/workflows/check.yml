@@ -28,7 +28,7 @@ jobs:
   lint:
     # Editing the description re-runs the workflow for the title only; a fork's pull request has no lint.
     if: github.event.action != 'edited' && !github.event.pull_request.head.repo.fork
-    runs-on: [acaixa, build]
+    runs-on: [acaixa, medium]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,7 +45,7 @@ jobs:
     with:
       directory: test/site
       target: web-test
-      light-runner: ${{ github.event.pull_request.head.repo.fork && '"ubuntu-latest"' || '["acaixa", "build"]' }}
+      light-runner: ${{ github.event.pull_request.head.repo.fork && '"ubuntu-latest"' || '["acaixa", "medium"]' }}
 
   image:
     # Editing the description re-runs the workflow for the title only.
@@ -53,7 +53,7 @@ jobs:
     uses: ./.github/workflows/image.yml
     with:
       target: image-test
-      big-runner: ${{ github.event.pull_request.head.repo.fork && '"ubuntu-latest"' || '["acaixa", "image"]' }}
+      big-runner: ${{ github.event.pull_request.head.repo.fork && '"ubuntu-latest"' || '["acaixa", "docker"]' }}
       # acaixa's machines emulate arm64 already: registering it again inside the job's engine would hide it. GitHub's
       # runner, for a fork, needs it.
       qemu: ${{ github.event.pull_request.head.repo.fork == true }}
@@ -64,4 +64,4 @@ jobs:
     uses: ./.github/workflows/infra.yml
     with:
       directory: test/infra
-      light-runner: ${{ github.event.pull_request.head.repo.fork && '"ubuntu-latest"' || '["acaixa", "build"]' }}
+      light-runner: ${{ github.event.pull_request.head.repo.fork && '"ubuntu-latest"' || '["acaixa", "medium"]' }}
