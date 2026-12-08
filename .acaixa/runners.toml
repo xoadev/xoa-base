@@ -57,6 +57,21 @@ memory = "3g"
 cpus = 2
 engine = true
 
+# `build` under the name of the catalog's runner type it moves to, for the pull request that
+# moves runs-on to it; that one removes the classes.
+[classes.medium]
+image = "localhost/xoadev-build"
+memory = "3g"
+cpus = 2
+
+# `image` under the name of the catalog's runner type it moves to, for the pull request that
+# moves runs-on to it; that one removes the classes.
+[classes.docker]
+image = "localhost/xoadev-build"
+memory = "3g"
+cpus = 2
+engine = true
+
 # What the runner and the jobs reach directly: GitHub, its actions and their downloads, and its raw
 # files, which fetch-test takes xoa-base from as a project does; Deno's modules and packages (Lume
 # from deno.land, its Vento from jsDelivr, JSR, npm); and the registries of the test image's bases,
