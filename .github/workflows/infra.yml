@@ -71,21 +71,23 @@ jobs:
         with:
           persist-credentials: false
 
-      # The version versions.tf pins, the one place it is written.
+      # The oldest OpenTofu versions.tf's required_version takes, the one place it is written: a constraint such as
+      # "~> 1.13", which acaixa's catalog keeps meeting as it moves to each new release.
       - id: version
         env:
           DIRECTORY: ${{ inputs.directory }}
         run: |
-          version=$(sed -n 's/^ *required_version *= *"= *\([0-9.]*\)".*/\1/p' "$DIRECTORY/versions.tf")
+          version=$(sed -n 's/^ *required_version *= *"[^0-9"]*\([0-9][0-9.]*\).*/\1/p' "$DIRECTORY/versions.tf")
           if [ -z "$version" ]; then
-            echo "::error::$DIRECTORY/versions.tf pins no OpenTofu: required_version = \"= X.Y.Z\""
+            echo "::error::$DIRECTORY/versions.tf takes no OpenTofu: required_version = \"~> X.Y\""
             exit 1
           fi
           echo "tofu=$version" >> "$GITHUB_OUTPUT"
-          # XOA's runners bring OpenTofu from acaixa's catalog; GitHub's do not, nor one with another version.
+          # XOA's runners bring OpenTofu from acaixa's catalog, whose gateway lets no download of another through: a
+          # runner's own is taken, and `tofu init` refuses it if required_version does not. GitHub's runners have none.
           echo "runner=$(tofu version 2> /dev/null | sed -n '1s/^OpenTofu v//p')" >> "$GITHUB_OUTPUT"
 
-      - if: steps.version.outputs.runner != steps.version.outputs.tofu
+      - if: steps.version.outputs.runner == ''
         uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
         with:
           tofu_version: ${{ steps.version.outputs.tofu }}
@@ -130,11 +132,11 @@ jobs:
         with:
           persist-credentials: false
 
-      # XOA's runners bring OpenTofu from acaixa's catalog; GitHub's do not, nor one with another version.
+      # The runner's own OpenTofu when it has one, as in lint.
       - name: OpenTofu on the runner
         id: tofu
         run: echo "version=$(tofu version 2> /dev/null | sed -n '1s/^OpenTofu v//p')" >> "$GITHUB_OUTPUT"
-      - if: steps.tofu.outputs.version != needs.lint.outputs.tofu
+      - if: steps.tofu.outputs.version == ''
         uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
         with:
           tofu_version: ${{ needs.lint.outputs.tofu }}

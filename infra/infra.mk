@@ -4,8 +4,8 @@
 # on its schedule.
 #
 # What the project sets before the include:
-#   INFRA            the OpenTofu configuration's folder (default: infra), whose versions.tf pins OpenTofu with
-#                    `required_version = "= X.Y.Z"`, the version CI installs and the oldest this machine may run
+#   INFRA            the OpenTofu configuration's folder (default: infra), whose versions.tf takes OpenTofu with a
+#                    constraint, `required_version = "~> X.Y"`: its first version is the oldest this machine may run
 #   INFRA_PLATFORMS  the platforms whose provider hashes the lock records (default: Linux and macOS, amd64 and arm64)
 #   INFRA_VARIABLES  the configuration's input variables that are not secret, as a JSON object ({"name": "value"}),
 #                    each passed to its plan as TF_VAR_<name> (default: none; infra.yml's `variables` input)
@@ -15,12 +15,14 @@ INFRA_VARIABLES ?= {}
 export INFRA_VARIABLES
 INFRA_HOME := $(dir $(lastword $(MAKEFILE_LIST)))
 INFRA_TOFU = tofu -chdir=$(INFRA)
-INFRA_TOFU_VERSION = $(shell sed -n 's/^ *required_version *= *"= *\([0-9.]*\)".*/\1/p' $(INFRA)/versions.tf)
+INFRA_TOFU_VERSION = $(shell sed -n 's/^ *required_version *= *"[^0-9"]*\([0-9][0-9.]*\).*/\1/p' $(INFRA)/versions.tf)
 # Read from the environment rather than expanded by make, so a value keeps any $ it has.
 INFRA_TF_VARS = eval "$$(python3 -c 'import json, os, shlex; [print("export", shlex.quote(f"TF_VAR_{name}={value}")) \
   for name, value in json.loads(os.environ["INFRA_VARIABLES"]).items()]')"
 
-# OpenTofu and Python come with the machine (lint/require.mk); on CI, infra.yml installs the OpenTofu versions.tf pins.
+# OpenTofu and Python come with the machine (lint/require.mk). On CI, OpenTofu is the runner's, from acaixa's catalog,
+# or on GitHub's runners the newest release of versions.tf's first version, which infra.yml installs; `tofu init`
+# refuses one that required_version does not take.
 include $(INFRA_HOME)../lint/require.mk
 INFRA_REQUIRE_TOFU = $(call xoa-require,tofu,$(INFRA_TOFU_VERSION),https://opentofu.org/docs/intro/install/)
 INFRA_REQUIRE_PYTHON = $(call xoa-require,python3,3.9.0,https://www.python.org/downloads/)
