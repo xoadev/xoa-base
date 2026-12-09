@@ -4,6 +4,10 @@
 # A release alone is its tag and its notes. A release with an artifact names the make target that builds it, `build`:
 # - it runs at the draft's commit, once `check` is green there, with a token that only reads;
 # - it gets VERSION (X.Y.Z, or dev with no draft), BUILD_NUMBER and RELEASE_IMAGE (where the image goes);
+# - with `environment`, it runs in that GitHub environment, which only main should take, and gets SECRETS, a folder
+#   with each of the environment's secrets as a file named after it, gone when the build ends: for an artifact that
+#   is signed with a key of the project's (an APK's keystore). The caller passes no `secrets: inherit`, so that the
+#   build gets the environment's secrets and no other;
 # - it leaves in release/ what is published, and every file there goes on the release, but:
 #   - `release/image.tar`, an OCI archive that `image: true` sets up QEMU and buildx for, is pushed to RELEASE_IMAGE
 #     as X.Y.Z, and as `latest` unless `latest` is false;
@@ -73,6 +77,11 @@ on:
         description: >-
           The runner of the jobs that build nothing (the draft, publishing a release with no image), as JSON (a label,
           or a list of labels); empty, GitHub's ubuntu-latest
+        type: string
+        default: ""
+      environment:
+        description: >-
+          The GitHub environment the build runs in, whose secrets it reads as files in the folder SECRETS; empty, none
         type: string
         default: ""
       build-runner:
@@ -153,6 +162,8 @@ jobs:
     needs: what
     if: inputs.build != ''
     runs-on: ${{ fromJSON(inputs.build-runner || '"ubuntu-latest"') }}
+    # Empty, no environment.
+    environment: ${{ inputs.environment }}
     timeout-minutes: 120
     permissions:
       contents: read
@@ -212,20 +223,42 @@ jobs:
             image=moby/buildkit:v0.27.0@sha256:054d632d0d7e94b11cdc6048674773499a5170cf7d8ce0c326daaff6be43c8e0
             ${{ steps.buildkit.outputs.proxy }}
 
+      # The environment's secrets, one file each, readable by this job's user alone. A secret is named after its file
+      # rather than listed here: what the build reads is the project's, and the environment holds only what it needs.
+      - name: The environment's secrets as files
+        if: inputs.environment != ''
+        env:
+          SECRETS_JSON: ${{ toJSON(secrets) }} # zizmor: ignore[overprovisioned-secrets] the environment's, no other
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          secrets="$RUNNER_TEMP/secrets"
+          rm -rf "$secrets" && mkdir -m 700 "$secrets"
+          jq -r 'del(.github_token) | keys[]' <<< "$SECRETS_JSON" | while read -r name; do
+            jq -j --arg name "$name" '.[$name]' <<< "$SECRETS_JSON" > "$secrets/$name"
+            chmod 600 "$secrets/$name"
+          done
+          echo "secrets: $(find "$secrets" -type f | wc -l) from $ENVIRONMENT"
+
       - name: Build
         env:
           TARGET: ${{ inputs.build }}
           VERSION: ${{ needs.what.outputs.version }}
           IMAGE: ${{ inputs.image-name || format('ghcr.io/{0}', github.repository) }}
+          SECRETS: ${{ inputs.environment != '' && format('{0}/secrets', runner.temp) || '' }}
         run: |
           rm -rf release
           read -ra target <<< "$TARGET"
-          make "${target[@]}" VERSION="$VERSION" BUILD_NUMBER="$GITHUB_RUN_NUMBER" RELEASE_IMAGE="${IMAGE,,}"
+          make "${target[@]}" VERSION="$VERSION" BUILD_NUMBER="$GITHUB_RUN_NUMBER" RELEASE_IMAGE="${IMAGE,,}" \
+            SECRETS="$SECRETS"
           if [[ -z "$(ls -A release 2> /dev/null)" ]]; then
             echo "::error title=Nothing built::make $TARGET left nothing in release/" >&2
             exit 1
           fi
           ls -l release
+
+      - name: Remove the secrets' files
+        if: always() && inputs.environment != ''
+        run: rm -rf "$RUNNER_TEMP/secrets"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
