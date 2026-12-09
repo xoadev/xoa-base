@@ -1,5 +1,5 @@
 # From github.com/xoadev/xoa-base (website/web.mk), which a project's Makefile fetches by commit into
-# .xoa-base/<commit>/ and includes: change it there. CI's web.yml runs `make web-browser` and `make web-check`.
+# .xoa-base/<commit>/ and includes: change it in xoadev/xoa-base. The project's `check` includes `web-check`.
 #
 # What the project sets before the include:
 #   WEB  the site's folder (default: web), the one whose deno.json imports xoa-web/ (README.md)

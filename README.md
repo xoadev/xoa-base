@@ -73,7 +73,7 @@ engine hides the host's (`binfmt_misc` is per user namespace), and arm64 images 
 
 An image compiled in stages that cannot cross-compile builds each architecture on its own runner
 rather than under emulation: two jobs, one with `platforms: linux/arm64` and
-`big-runner: '"ubuntu-24.04-arm"'`.
+`runner: '"ubuntu-24.04-arm"'`.
 
 **`lint/`**: the project includes the linters it needs the same way
 (`include .xoa-base/$(XOA_BASE)/lint/markdown.mk`, and so on) and puts their targets in its `lint`.
@@ -95,23 +95,18 @@ a schedule, and a plan that destroys or replaces anything stops for a person
 `required_version = "= X.Y.Z"`, the one place that version is written. Only taking the cloud's
 identity is particular to a provider: one input per provider, Google Cloud's today.
 
-**Releases** are this repository's own workflows too. `release-draft.yml` rewrites, on every push to
-`main`, the draft of the next version that convco reads in the Conventional Commits; `release.yml`,
-run by hand, publishes it and makes its tag. A project calls them the same way, the draft from a
-push to `main` and the publication from a `workflow_dispatch`: a release alone, or one with an
-artifact, which `release.yml` builds with the project's make target and publishes with its files
-and image (its first lines show how). A project whose image is built with `container/image.mk`
-publishes it with `image-release.yml` instead. One that releases several things calls both with
-a `tag-prefix` each.
+**Releases**: `release-draft.yml`, on every push to `main`, rewrites the draft of the next version
+that convco reads in the Conventional Commits, and `release.yml`, from a `workflow_dispatch`,
+publishes it, alone or with what the project's make target builds: its first lines are the contract.
+A project that releases several things calls both with a `tag-prefix` each.
 
-**Runners**: each job runs on one of two sizes. The light one (the title, the drafts, a release
-alone, the website's check, the infrastructure's) needs only bash, git, gh and curl; the big one
-builds the project or needs Docker (an image, a release's build, publishing its image). A project
-passes each as JSON in the inputs `light-runner` and `big-runner`, such as
-`'["xoa-selfhosted","x64"]'`. Without them, a private repository takes the Actions variables
-`LIGHT_RUNNER` and `BIG_RUNNER` of its organization or its own, and anything else runs on GitHub's:
-a public repository's pull requests come from anyone, so it never takes an organization's runners
-unless it names them itself.
+**Runners**: every job runs on GitHub's `ubuntu-latest` unless the project names its own, as JSON
+(a label, or a list of labels, such as `'["acaixa", "light"]'`), in the workflow's `runner` input;
+`release.yml` takes a second one, `build-runner`, for its build and for publishing an image. A
+runner of the project's brings what the job uses and the workflow does not install: Docker with
+buildx for an image, the project's toolchain for a build, Python for the infrastructure. A public
+repository's pull requests come from anyone, so a fork's takes GitHub's runners, as this
+repository's `check.yml` does.
 
 ## Development
 
