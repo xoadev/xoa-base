@@ -31,14 +31,14 @@ jobs:
     with:
       runner: >-
         ${{ (github.event.pull_request.head.repo.fork || inputs.github-runners) && '"ubuntu-latest"'
-          || '["acaixa", "light"]' }}
+          || '["acaixa", "1g-1cpu"]' }}
 
   lint:
     # Editing the description re-runs the workflow for the title only.
     if: github.event.action != 'edited'
     runs-on: >-
       ${{ (github.event.pull_request.head.repo.fork || inputs.github-runners) && 'ubuntu-latest'
-        || fromJSON('["acaixa", "medium"]') }}
+        || fromJSON('["acaixa", "3g-2cpu"]') }}
     timeout-minutes: 15
     env:
       GITHUB_RUNNER: ${{ github.event.pull_request.head.repo.fork || inputs.github-runners }}
@@ -70,7 +70,7 @@ jobs:
     if: github.event.action != 'edited'
     runs-on: >-
       ${{ fromJSON((github.event.pull_request.head.repo.fork || inputs.github-runners) && '"ubuntu-latest"'
-        || '["acaixa", "medium"]') }}
+        || '["acaixa", "3g-2cpu"]') }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -95,7 +95,7 @@ jobs:
       target: image-test
       runner: >-
         ${{ (github.event.pull_request.head.repo.fork || inputs.github-runners) && '"ubuntu-latest"'
-          || '["acaixa", "docker"]' }}
+          || '["acaixa", "3g-2cpu-docker"]' }}
       # acaixa's machines emulate arm64 already: registering it again inside the job's engine would hide it. GitHub's
       # runner needs it.
       qemu: ${{ github.event.pull_request.head.repo.fork == true || inputs.github-runners == true }}
@@ -108,4 +108,4 @@ jobs:
       directory: test/infra
       runner: >-
         ${{ (github.event.pull_request.head.repo.fork || inputs.github-runners) && '"ubuntu-latest"'
-          || '["acaixa", "medium"]' }}
+          || '["acaixa", "3g-2cpu"]' }}

@@ -103,7 +103,7 @@ publishes it, alone or with what the project's make target builds: its first lin
 A project that releases several things calls both with a `tag-prefix` each.
 
 **Runners**: every job runs on GitHub's `ubuntu-latest` unless the project names its own, as JSON
-(a label, or a list of labels, such as `'["acaixa", "light"]'`), in the workflow's `runner` input;
+(a label, or a list of labels, such as `'["acaixa", "1g-1cpu"]'`), in the workflow's `runner` input;
 `release.yml` takes a second one, `build-runner`, for its build and for publishing an image. A
 runner of the project's brings what the job uses and the workflow does not install: Docker with
 buildx for an image, the project's toolchain for a build, Python for the infrastructure. A public
