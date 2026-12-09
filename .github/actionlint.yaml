@@ -2,6 +2,6 @@
 self-hosted-runner:
   labels:
     - acaixa
-    - light
-    - medium
-    - docker
+    - 1g-1cpu
+    - 3g-2cpu
+    - 3g-2cpu-docker
