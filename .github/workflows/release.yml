@@ -1,15 +1,16 @@
-# Publishes the draft that release-draft.yml keeps: its tag is made then, at the commit the draft names, and is never
-# rewritten. Run by hand in this repository, and called by a project by SHA from a workflow_dispatch.
+# Publishes the draft that release-draft.yml keeps, making its tag at the draft's commit; a published tag, or image
+# tag, is never rewritten. Run by hand in this repository, and called by a project by SHA from a workflow_dispatch.
 #
-# A release alone is its tag and its notes, as this repository's. A release with an artifact names the project's make
-# target that builds it (`build`), which this runs at the draft's commit with VERSION=X.Y.Z and BUILD_NUMBER, after
-# its check is green, with a token that only reads. The target leaves in release/ what is published: every file there
-# goes on the release, but `release/image.tar`, an OCI archive pushed to ghcr.io/<owner>/<repository> as X.Y.Z, and
-# `release/notes.md`, added below the draft's notes. Only then, in a job that runs no project code, the draft is
-# checked to be still the one built, the files and the image are attested (signed keyless with cosign, in a private
-# repository, which has no attestations on XOA's plan: each file's bundle goes beside it), and the draft is
-# published. Unticked `publish`, it builds everything and publishes nothing, the files left as the run's artifact;
-# with no draft, it builds this commit as dev.
+# A release alone is its tag and its notes. A release with an artifact names the make target that builds it, `build`:
+# - it runs at the draft's commit, once `check` is green there, with a token that only reads;
+# - it gets VERSION (X.Y.Z, or dev with no draft), BUILD_NUMBER and RELEASE_IMAGE (where the image goes);
+# - it leaves in release/ what is published, and every file there goes on the release, but:
+#   - `release/image.tar`, an OCI archive that `image: true` sets up QEMU and buildx for, is pushed to RELEASE_IMAGE
+#     as X.Y.Z, and as `latest` unless `latest` is false;
+#   - `release/notes.md` is appended to the draft's notes.
+# The files and the image are then attested (a private repository's are signed keyless with cosign, each file's bundle
+# beside it) by a job that runs no project code. With `publish` false it builds and publishes nothing, the files left
+# as the run's artifact.
 #
 #   jobs:
 #     release:
@@ -68,16 +69,16 @@ on:
         description: The workflow that must be green on the draft's commit before an artifact is built from it
         type: string
         default: check.yml
-      light-runner:
+      runner:
         description: >-
-          The runner of the jobs that need only bash, git, gh and curl, as JSON (a label, or a list of labels).
-          Empty: the Actions variable LIGHT_RUNNER in a private repository, and GitHub's otherwise (README, Runners).
+          The runner of the jobs that build nothing (the draft, publishing a release with no image), as JSON (a label,
+          or a list of labels); empty, GitHub's ubuntu-latest
         type: string
         default: ""
-      big-runner:
+      build-runner:
         description: >-
-          The runner of the jobs that need Docker or build the project, as JSON (a label, or a list of labels).
-          Empty: the Actions variable BIG_RUNNER in a private repository, and GitHub's otherwise (README, Runners).
+          The runner of the build, and of publishing an image (skopeo), as JSON (a label, or a list of labels); empty,
+          GitHub's ubuntu-latest
         type: string
         default: ""
     outputs:
@@ -94,8 +95,11 @@ on:
 permissions:
   contents: read
 
-# Run by hand here, a workflow_call's inputs are not there at all, and null == false in an expression:
-# `format('{0}', input) != 'false'` is what tells an input left out from one set to false.
+env:
+  # The cosign a runner without it, or with another one, installs: written once here.
+  COSIGN_VERSION: 3.1.4
+
+# release-draft.yml's group: a draft is never rewritten while it is published.
 concurrency:
   group: release-${{ github.repository }}-${{ inputs.tag-prefix || 'v' }}
   cancel-in-progress: false
@@ -104,10 +108,7 @@ jobs:
   # The draft: its tag, version and commit. Only gh, with a token that writes, because a draft is not visible to one
   # that only reads.
   what:
-    runs-on: >-
-      ${{ inputs.light-runner != '' && fromJSON(inputs.light-runner)
-        || (github.event.repository.private && vars.LIGHT_RUNNER && fromJSON(vars.LIGHT_RUNNER))
-        || 'ubuntu-latest' }}
+    runs-on: ${{ fromJSON(inputs.runner || '"ubuntu-latest"') }}
     timeout-minutes: 5
     permissions:
       contents: write # see the draft
@@ -122,6 +123,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PREFIX: ${{ inputs.tag-prefix || 'v' }}
+          # Run by hand here, a workflow_call's inputs are not there at all, and null == false in an expression:
+          # `format('{0}', input) != 'false'` is what tells an input left out from one set to false.
           PUBLISH: ${{ format('{0}', inputs.publish) != 'false' }}
         run: |
           tag=$(gh release list --limit 100 --json tagName,isDraft \
@@ -149,10 +152,7 @@ jobs:
   build:
     needs: what
     if: inputs.build != ''
-    runs-on: >-
-      ${{ inputs.big-runner != '' && fromJSON(inputs.big-runner)
-        || (github.event.repository.private && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER))
-        || 'ubuntu-latest' }}
+    runs-on: ${{ fromJSON(inputs.build-runner || '"ubuntu-latest"') }}
     timeout-minutes: 120
     permissions:
       contents: read
@@ -241,15 +241,9 @@ jobs:
     if: >-
       always() && format('{0}', inputs.publish) != 'false' && needs.what.result == 'success'
       && (needs.build.result == 'success' || needs.build.result == 'skipped')
-    # An image is pushed with skopeo, which a light runner may lack.
+    # An image is pushed with skopeo, which the build's runner has.
     runs-on: >-
-      ${{ inputs.image && (
-          inputs.big-runner != '' && fromJSON(inputs.big-runner)
-            || (github.event.repository.private && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER))
-            || 'ubuntu-latest')
-        || (inputs.light-runner != '' && fromJSON(inputs.light-runner)
-            || (github.event.repository.private && vars.LIGHT_RUNNER && fromJSON(vars.LIGHT_RUNNER))
-            || 'ubuntu-latest') }}
+      ${{ fromJSON(inputs.image && (inputs.build-runner || '"ubuntu-latest"') || inputs.runner || '"ubuntu-latest"') }}
     timeout-minutes: 15
     permissions:
       contents: write # the draft's files, and publishing it
@@ -342,10 +336,10 @@ jobs:
       - name: Install cosign (private repository)
         if: >-
           github.event.repository.private && (steps.files.outputs.image == 'true' || steps.files.outputs.any == 'true')
-          && steps.cosign.outputs.version != '3.1.4'
+          && steps.cosign.outputs.version != env.COSIGN_VERSION
         uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
         with:
-          cosign-release: v3.1.4
+          cosign-release: v${{ env.COSIGN_VERSION }}
 
       - name: Sign the image (private repository)
         if: steps.files.outputs.image == 'true' && github.event.repository.private

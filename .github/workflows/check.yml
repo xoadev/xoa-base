@@ -29,7 +29,7 @@ jobs:
   title:
     uses: ./.github/workflows/title.yml
     with:
-      light-runner: >-
+      runner: >-
         ${{ (github.event.pull_request.head.repo.fork || inputs.github-runners) && '"ubuntu-latest"'
           || '["acaixa", "light"]' }}
 
@@ -80,7 +80,7 @@ jobs:
     uses: ./.github/workflows/image.yml
     with:
       target: image-test
-      big-runner: >-
+      runner: >-
         ${{ (github.event.pull_request.head.repo.fork || inputs.github-runners) && '"ubuntu-latest"'
           || '["acaixa", "docker"]' }}
       # acaixa's machines emulate arm64 already: registering it again inside the job's engine would hide it. GitHub's
@@ -93,6 +93,6 @@ jobs:
     uses: ./.github/workflows/infra.yml
     with:
       directory: test/infra
-      light-runner: >-
+      runner: >-
         ${{ (github.event.pull_request.head.repo.fork || inputs.github-runners) && '"ubuntu-latest"'
           || '["acaixa", "medium"]' }}

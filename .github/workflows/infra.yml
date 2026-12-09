@@ -53,10 +53,8 @@ on:
         description: The Google Cloud service account that applies the configuration, for apply and check
         type: string
         default: ""
-      light-runner:
-        description: >-
-          The runner of the jobs that need only bash, git, gh and curl, as JSON (a label, or a list of labels).
-          Empty: the Actions variable LIGHT_RUNNER in a private repository, and GitHub's otherwise (README, Runners).
+      runner:
+        description: The runner of its jobs, as JSON (a label, or a list of labels); empty, GitHub's ubuntu-latest
         type: string
         default: ""
 
@@ -64,10 +62,7 @@ jobs:
   lint:
     permissions:
       contents: read
-    runs-on: >-
-      ${{ inputs.light-runner != '' && fromJSON(inputs.light-runner)
-        || (github.event.repository.private && vars.LIGHT_RUNNER && fromJSON(vars.LIGHT_RUNNER))
-        || 'ubuntu-latest' }}
+    runs-on: ${{ fromJSON(inputs.runner || '"ubuntu-latest"') }}
     timeout-minutes: 10
     outputs:
       tofu: ${{ steps.version.outputs.tofu }}
@@ -128,10 +123,7 @@ jobs:
   run: # zizmor: ignore[excessive-permissions]
     needs: lint
     if: inputs.operation == 'apply' || inputs.operation == 'check'
-    runs-on: >-
-      ${{ inputs.light-runner != '' && fromJSON(inputs.light-runner)
-        || (github.event.repository.private && vars.LIGHT_RUNNER && fromJSON(vars.LIGHT_RUNNER))
-        || 'ubuntu-latest' }}
+    runs-on: ${{ fromJSON(inputs.runner || '"ubuntu-latest"') }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

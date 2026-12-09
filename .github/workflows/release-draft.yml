@@ -33,10 +33,8 @@ on:
         description: The release may become the repository's latest (false for one of several things it releases)
         type: boolean
         default: true
-      light-runner:
-        description: >-
-          The runner of the jobs that need only bash, git, gh and curl, as JSON (a label, or a list of labels).
-          Empty: the Actions variable LIGHT_RUNNER in a private repository, and GitHub's otherwise (README, Runners).
+      runner:
+        description: The runner of its jobs, as JSON (a label, or a list of labels); empty, GitHub's ubuntu-latest
         type: string
         default: ""
 
@@ -51,10 +49,7 @@ concurrency:
 jobs:
   # convco runs with a token that can write nothing.
   version:
-    runs-on: >-
-      ${{ inputs.light-runner != '' && fromJSON(inputs.light-runner)
-        || (github.event.repository.private && vars.LIGHT_RUNNER && fromJSON(vars.LIGHT_RUNNER))
-        || 'ubuntu-latest' }}
+    runs-on: ${{ fromJSON(inputs.runner || '"ubuntu-latest"') }}
     timeout-minutes: 10
     outputs:
       tag: ${{ steps.version.outputs.next-version-tag }}
@@ -79,10 +74,7 @@ jobs:
   # otherwise announce a version that will never exist. Only gh, no checkout.
   draft:
     needs: version
-    runs-on: >-
-      ${{ inputs.light-runner != '' && fromJSON(inputs.light-runner)
-        || (github.event.repository.private && vars.LIGHT_RUNNER && fromJSON(vars.LIGHT_RUNNER))
-        || 'ubuntu-latest' }}
+    runs-on: ${{ fromJSON(inputs.runner || '"ubuntu-latest"') }}
     timeout-minutes: 5
     permissions:
       contents: write # rewrite the draft release
