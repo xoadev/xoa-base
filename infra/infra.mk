@@ -7,37 +7,48 @@
 #   INFRA            the OpenTofu configuration's folder (default: infra), whose versions.tf pins OpenTofu with
 #                    `required_version = "= X.Y.Z"`, the version CI installs and the oldest this machine may run
 #   INFRA_PLATFORMS  the platforms whose provider hashes the lock records (default: Linux and macOS, amd64 and arm64)
+#   INFRA_VARIABLES  the configuration's input variables that are not secret, as a JSON object ({"name": "value"}),
+#                    each passed to its plan as TF_VAR_<name> (default: none; infra.yml's `variables` input)
 INFRA ?= infra
 INFRA_PLATFORMS ?= linux_amd64 linux_arm64 darwin_amd64 darwin_arm64
+INFRA_VARIABLES ?= {}
+export INFRA_VARIABLES
 INFRA_HOME := $(dir $(lastword $(MAKEFILE_LIST)))
 INFRA_TOFU = tofu -chdir=$(INFRA)
 INFRA_TOFU_VERSION = $(shell sed -n 's/^ *required_version *= *"= *\([0-9.]*\)".*/\1/p' $(INFRA)/versions.tf)
+# Read from the environment rather than expanded by make, so a value keeps any $ it has.
+INFRA_TF_VARS = eval "$$(python3 -c 'import json, os, shlex; [print("export", shlex.quote(f"TF_VAR_{name}={value}")) \
+  for name, value in json.loads(os.environ["INFRA_VARIABLES"]).items()]')"
 
-# OpenTofu comes with the machine (lint/require.mk); on CI, infra.yml installs the version versions.tf pins.
+# OpenTofu and Python come with the machine (lint/require.mk); on CI, infra.yml installs the OpenTofu versions.tf pins.
 include $(INFRA_HOME)../lint/require.mk
+INFRA_REQUIRE_TOFU = $(call xoa-require,tofu,$(INFRA_TOFU_VERSION),https://opentofu.org/docs/intro/install/)
+INFRA_REQUIRE_PYTHON = $(call xoa-require,python3,3.9.0,https://www.python.org/downloads/)
 
 .PHONY: infra-lint infra-lock infra-check infra-apply
 
 infra-lint: ## The infrastructure formatted and valid, with the committed provider lock, without credentials
-	$(call xoa-require,tofu,$(INFRA_TOFU_VERSION),https://opentofu.org/docs/intro/install/)
+	$(INFRA_REQUIRE_TOFU)
 	@$(INFRA_TOFU) fmt -check -recursive
 	@$(INFRA_TOFU) init -backend=false -input=false -lockfile=readonly > /dev/null
 	@$(INFRA_TOFU) validate
 
 infra-lock: ## Record the providers' hashes for every platform in INFRA_PLATFORMS
-	$(call xoa-require,tofu,$(INFRA_TOFU_VERSION),https://opentofu.org/docs/intro/install/)
+	$(INFRA_REQUIRE_TOFU)
 	@$(INFRA_TOFU) init -backend=false -input=false > /dev/null
 	@$(INFRA_TOFU) providers lock $(addprefix -platform=,$(INFRA_PLATFORMS))
 
 infra-check: ## Fails unless what is deployed is what the infrastructure declares: an empty plan
-	$(call xoa-require,tofu,$(INFRA_TOFU_VERSION),https://opentofu.org/docs/intro/install/)
+	$(INFRA_REQUIRE_TOFU)
+	$(INFRA_REQUIRE_PYTHON)
 	@$(INFRA_TOFU) init -input=false -lockfile=readonly > /dev/null
-	@$(INFRA_TOFU) plan -input=false -lock=false -detailed-exitcode
+	@$(INFRA_TF_VARS) && $(INFRA_TOFU) plan -input=false -lock=false -detailed-exitcode
 
 infra-apply: ## Apply the infrastructure; a plan that destroys or replaces anything stops unless ALLOW_DESTROY=1
-	$(call xoa-require,tofu,$(INFRA_TOFU_VERSION),https://opentofu.org/docs/intro/install/)
+	$(INFRA_REQUIRE_TOFU)
+	$(INFRA_REQUIRE_PYTHON)
 	@$(INFRA_TOFU) init -input=false -lockfile=readonly > /dev/null
-	@$(INFRA_TOFU) plan -input=false -out=tfplan
+	@$(INFRA_TF_VARS) && $(INFRA_TOFU) plan -input=false -out=tfplan
 	@$(INFRA_TOFU) show -json tfplan | python3 $(INFRA_HOME)plan_destroys.py || test "$(ALLOW_DESTROY)" = 1 || \
 	{ echo "the plan destroys or replaces the above: a person reads it and runs make infra-apply ALLOW_DESTROY=1" >&2; exit 1; }
 	@$(INFRA_TOFU) apply -input=false tfplan

@@ -158,12 +158,5 @@ jobs:
         env:
           DIRECTORY: ${{ inputs.directory }}
           OPERATION: ${{ inputs.operation }}
-          VARIABLES: ${{ inputs.variables }}
-        run: |
-          # Each input variable as TF_VAR_<name>, one per line from the JSON object.
-          pairs='import json, os
-          for name, value in json.loads(os.environ["VARIABLES"]).items(): print(f"{name}\t{value}")'
-          while IFS=$'\t' read -r name value; do
-            [ -n "$name" ] && export "TF_VAR_$name=$value"
-          done < <(python3 -c "$pairs")
-          make "infra-$OPERATION" INFRA="$DIRECTORY"
+          INFRA_VARIABLES: ${{ inputs.variables }}
+        run: make "infra-$OPERATION" INFRA="$DIRECTORY"

@@ -294,7 +294,7 @@ jobs:
           echo "any=$([[ -n "$(ls -A release)" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "image=$([[ -f "$RUNNER_TEMP/extra/image.tar" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
-      - name: Push the image
+      - name: Push the image, unless the tag exists
         id: image
         if: steps.files.outputs.image == 'true'
         env:
@@ -303,6 +303,17 @@ jobs:
         run: |
           image=${IMAGE_NAME:-ghcr.io/${GITHUB_REPOSITORY,,}}
           skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$REGISTRY_TOKEN"
+          # A tag is pushed once, even by a run again after one that pushed it and failed later: "manifest unknown" is
+          # the registry saying it does not exist yet, and any other failure stops here rather than risk rewriting it.
+          if error=$(skopeo inspect --raw "docker://$image:$VERSION" 2>&1 > /dev/null); then
+            echo "::error title=Published::$image:$VERSION already exists, and a published tag is never rewritten;" \
+              "if its release is still a draft, delete that version of the package and run this again" >&2
+            exit 1
+          fi
+          case "$error" in
+            *"manifest unknown"* | *"not found"*) ;;
+            *) echo "::error::cannot tell whether $image:$VERSION exists: $error" >&2; exit 1 ;;
+          esac
           skopeo copy --all --quiet --digestfile "$RUNNER_TEMP/digest" \
             "oci-archive:$RUNNER_TEMP/extra/image.tar" "docker://$image:$VERSION"
           echo "name=$image" >> "$GITHUB_OUTPUT"

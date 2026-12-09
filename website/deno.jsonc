@@ -19,7 +19,7 @@
   },
   "fmt": {
     "lineWidth": 120,
-    // The repository's Markdown is prettier's (make lint), which wraps it otherwise.
+    // The repository's Markdown is rumdl's (make lint), which wraps it otherwise.
     "exclude": ["node_modules/", "*.md"]
   },
   "lint": {

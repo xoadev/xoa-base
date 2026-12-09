@@ -1,7 +1,8 @@
 # Every pull request and push to main: the checks run over the test site and image through the same reusable
-# workflows a project calls, on acaixa's runners (.acaixa/runners.toml). A public repository: a fork's pull request
-# never runs there (the dispatcher refuses it), so it takes GitHub's runners instead, without the lint, whose tools
-# only acaixa's catalog brings; as xoa-agents' acaixa-runners skill says.
+# workflows a project calls, on acaixa's runners (.acaixa/runners.toml). A fork's pull request never runs there (the
+# dispatcher refuses it): it takes GitHub's runners, where the lint installs its tools with .github/actions/linters, as
+# a public project's job does. Run by hand with `github-runners`, any branch takes GitHub's runners too, which tests
+# that path without a fork.
 name: check
 
 on:
@@ -10,6 +11,11 @@ on:
   pull_request:
     types: [opened, edited, reopened, synchronize]
   workflow_dispatch:
+    inputs:
+      github-runners:
+        description: Every job on GitHub's runners, as a fork's pull request runs
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,20 +29,39 @@ jobs:
   title:
     uses: ./.github/workflows/title.yml
     with:
-      light-runner: ${{ github.event.pull_request.head.repo.fork && '"ubuntu-latest"' || '["acaixa", "light"]' }}
+      light-runner: >-
+        ${{ (github.event.pull_request.head.repo.fork || inputs.github-runners) && '"ubuntu-latest"'
+          || '["acaixa", "light"]' }}
 
   lint:
-    # Editing the description re-runs the workflow for the title only; a fork's pull request has no lint.
-    if: github.event.action != 'edited' && !github.event.pull_request.head.repo.fork
-    runs-on: [acaixa, medium]
-    timeout-minutes: 10
+    # Editing the description re-runs the workflow for the title only.
+    if: github.event.action != 'edited'
+    runs-on: >-
+      ${{ (github.event.pull_request.head.repo.fork || inputs.github-runners) && 'ubuntu-latest'
+        || fromJSON('["acaixa", "medium"]') }}
+    timeout-minutes: 15
+    env:
+      GITHUB_RUNNER: ${{ github.event.pull_request.head.repo.fork || inputs.github-runners }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      # The linters and Deno are the catalog's, in the PATH acaixa gives the job.
-      - run: make lint content-test image-policy-test fetch-test
+      # On acaixa's runners the linters and Deno are the catalog's, in the PATH acaixa gives the job. GitHub's bring
+      # neither: the linters come from this repository's action, as a public project takes them.
+      - if: env.GITHUB_RUNNER == 'true'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 1.27.2
+          cache: false
+      - if: env.GITHUB_RUNNER == 'true'
+        uses: ./.github/actions/linters
+      - if: env.GITHUB_RUNNER == 'true'
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.9.7
+
+      - run: make lint content-test image-policy-test infra-test require-test fetch-test
 
   web:
     # Editing the description re-runs the workflow for the title only.
@@ -45,7 +70,9 @@ jobs:
     with:
       directory: test/site
       target: web-test
-      light-runner: ${{ github.event.pull_request.head.repo.fork && '"ubuntu-latest"' || '["acaixa", "medium"]' }}
+      light-runner: >-
+        ${{ (github.event.pull_request.head.repo.fork || inputs.github-runners) && '"ubuntu-latest"'
+          || '["acaixa", "medium"]' }}
 
   image:
     # Editing the description re-runs the workflow for the title only.
@@ -53,10 +80,12 @@ jobs:
     uses: ./.github/workflows/image.yml
     with:
       target: image-test
-      big-runner: ${{ github.event.pull_request.head.repo.fork && '"ubuntu-latest"' || '["acaixa", "docker"]' }}
+      big-runner: >-
+        ${{ (github.event.pull_request.head.repo.fork || inputs.github-runners) && '"ubuntu-latest"'
+          || '["acaixa", "docker"]' }}
       # acaixa's machines emulate arm64 already: registering it again inside the job's engine would hide it. GitHub's
-      # runner, for a fork, needs it.
-      qemu: ${{ github.event.pull_request.head.repo.fork == true }}
+      # runner needs it.
+      qemu: ${{ github.event.pull_request.head.repo.fork == true || inputs.github-runners == true }}
 
   infra:
     # Editing the description re-runs the workflow for the title only.
@@ -64,4 +93,6 @@ jobs:
     uses: ./.github/workflows/infra.yml
     with:
       directory: test/infra
-      light-runner: ${{ github.event.pull_request.head.repo.fork && '"ubuntu-latest"' || '["acaixa", "medium"]' }}
+      light-runner: >-
+        ${{ (github.event.pull_request.head.repo.fork || inputs.github-runners) && '"ubuntu-latest"'
+          || '["acaixa", "medium"]' }}

@@ -23,7 +23,7 @@ include container/image.mk
 INFRA := test/infra
 include infra/infra.mk
 
-.PHONY: check lint test format content-test fetch-test web-test image-policy-test image-test infra-test
+.PHONY: check lint test format content-test fetch-test web-test image-policy-test image-test infra-test require-test require-missing require-old
 
 check: lint test ## Everything CI runs but the image check, which needs Docker
 	@echo "check: OK"
@@ -37,12 +37,26 @@ format: md-format yaml-format shell-format python-format ## Format the Markdown,
 	@deno fmt test/*.ts
 	@cd $(CHECKS_WEB) && deno fmt
 
-test: content-test web-test image-policy-test infra-test ## The website's checks over the test site, the image policy over the test Dockerfiles, and the plan check
+test: content-test web-test image-policy-test infra-test require-test ## The website's checks over the test site, the image policy over the test Dockerfiles, the plan check and xoa-require
 
-infra-test: ## plan_destroys.py's doctests, and a destroying plan stopping infra-apply
+infra-test: ## plan_destroys.py's doctests, a destroying plan stopping infra-apply, and INFRA_VARIABLES reaching the plan as they are
+	$(INFRA_REQUIRE_PYTHON)
 	@python3 -m doctest infra/plan_destroys.py
 	@echo '{"resource_changes": [{"address": "x", "change": {"actions": ["delete"]}}]}' | \
-	  { ! python3 infra/plan_destroys.py 2>/dev/null; } && echo "infra: OK"
+	  { ! python3 infra/plan_destroys.py 2>/dev/null; }
+	@export INFRA_VARIABLES='{"space": "it'\''s $$HOME"}' && $(INFRA_TF_VARS) && \
+	  { [ "$$TF_VAR_space" = 'it'\''s $$HOME' ] || { echo "infra: TF_VAR_space is '$$TF_VAR_space'" >&2; exit 1; }; }
+	@echo "infra: OK"
+
+require-test: ## xoa-require says which tool is missing or too old, and how to get it
+	@for case in "missing:is not in the PATH" "old:is older than 999.0.0"; do \
+	  if out=$$($(MAKE) --no-print-directory "require-$${case%%:*}" 2>&1); then echo "require: $${case%%:*} passed" >&2; exit 1; fi; \
+	  grep -q "$${case#*:}: how to get it" <<< "$$out" || { echo "require: $${case%%:*}: $$out" >&2; exit 1; }; \
+	done; echo "require: OK"
+require-missing:
+	$(call xoa-require,xoa-base-no-such-tool,1.0.0,how to get it)
+require-old:
+	$(call xoa-require,bash,999.0.0,how to get it)
 
 # The test site is monolingual; the bilingual one is the same with test/site-en.yml added and its home translated.
 content-test: ## The tests of content.ts (pages, sections, items, collections, languages) and of the modules' pinned versions

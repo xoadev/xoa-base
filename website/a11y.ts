@@ -1,8 +1,9 @@
 // From github.com/xoadev/xoa-base (website/a11y.ts): change it there.
-// The accessibility check of the built site (the site's `deno task a11y`, after its build): every page of the sitemap,
-// and the 404, at a desktop and a phone width, in light and dark mode. A page fails on any axe-core violation of WCAG
-// 2.2 AA or its best practices, on a horizontal scroll, and on a console error of the site's own, which is where a
-// Content Security Policy violation shows: one from another origin (an embedded player's) is not the site's to fix.
+// The accessibility check of the built site (the site's `deno task a11y`, after its build): every HTML page it built,
+// the 404 and the noindex ones (a legal notice) as much as the sitemap's, at a desktop and a phone width, in light and
+// dark mode. A page fails on any axe-core violation of WCAG 2.2 AA or its best practices, on a horizontal scroll, and
+// on a console error of the site's own, which is where a Content Security Policy violation shows: one from another
+// origin (an embedded player's) is not the site's to fix.
 // mod.ts exports it, so a site's build already locks its dependencies.
 import { serveDir } from "jsr:@std/http@1.1.0/file-server";
 import { chromium } from "npm:playwright@1.65.1";
@@ -34,9 +35,7 @@ export async function a11y(root = "_site", { exclude = [] }: A11yOptions = {}): 
   );
   const origin = `http://localhost:${server.addr.port}`;
 
-  const sitemap = await Deno.readTextFile(`${root}/sitemap.xml`);
-  const paths = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, loc]) => new URL(loc).pathname);
-  paths.push("/404.html");
+  const paths = (await htmlFiles(root)).map((file) => "/" + file.replace(/(^|\/)index\.html$/, "$1")).sort();
 
   const failures: string[] = [];
   const browser = await chromium.launch();
@@ -77,6 +76,17 @@ export async function a11y(root = "_site", { exclude = [] }: A11yOptions = {}): 
     Deno.exit(1);
   }
   console.log(`a11y: ${paths.length} pages at ${WIDTHS.join(" and ")}px, light and dark, no failures`);
+}
+
+// Every .html file under `root`, as paths relative to it.
+async function htmlFiles(root: string, folder = ""): Promise<string[]> {
+  const files: string[] = [];
+  for await (const entry of Deno.readDir(`${root}/${folder}`)) {
+    const path = folder + entry.name;
+    if (entry.isDirectory) files.push(...await htmlFiles(root, `${path}/`));
+    else if (entry.isFile && entry.name.endsWith(".html")) files.push(path);
+  }
+  return files;
 }
 
 // A message with no source, as a Content Security Policy violation may have, is the page's own.
