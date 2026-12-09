@@ -109,7 +109,7 @@ async function commitFailures(src: string): Promise<string[]> {
   if (!called.size) {
     return [
       `.github/workflows: no workflow calls xoa-base, whose commit the site's xoa-web/ must follow: add the one ` +
-      `website/README.md shows, calling web.yml@${OWN_COMMIT}`,
+      `the README shows, such as title.yml@${OWN_COMMIT}`,
     ];
   }
   if (called.size === 1 && called.has(OWN_COMMIT)) return [];

@@ -63,16 +63,29 @@ jobs:
 
       - run: make lint content-test image-policy-test infra-test require-test fetch-test
 
+  # The test site's checks, as a project runs them in its own `make check`. acaixa's runners bring Deno and the
+  # browser from the catalog; GitHub's, for a fork, install them.
   web:
     # Editing the description re-runs the workflow for the title only.
     if: github.event.action != 'edited'
-    uses: ./.github/workflows/web.yml
-    with:
-      directory: test/site
-      target: web-test
-      light-runner: >-
-        ${{ (github.event.pull_request.head.repo.fork || inputs.github-runners) && '"ubuntu-latest"'
-          || '["acaixa", "medium"]' }}
+    runs-on: >-
+      ${{ fromJSON((github.event.pull_request.head.repo.fork || inputs.github-runners) && '"ubuntu-latest"'
+        || '["acaixa", "medium"]') }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - if: github.event.pull_request.head.repo.fork || inputs.github-runners
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.9.7
+
+      - if: github.event.pull_request.head.repo.fork || inputs.github-runners
+        run: make web-browser WEB=test/site
+
+      - run: make web-test WEB=test/site
 
   image:
     # Editing the description re-runs the workflow for the title only.
