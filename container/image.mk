@@ -1,6 +1,6 @@
 # From github.com/xoadev/xoa-base (container/image.mk), which a project's Makefile fetches by commit into
-# .xoa-base/<commit>/ and includes: change it there. CI runs
-# `make image-lint image-check`; the release's build job `make image-oci`, and its publishing job pushes that archive.
+# .xoa-base/<commit>/ and includes: change it there. CI runs `make image-lint image-check` (image.yml); a release's
+# build target runs `make image-oci OCI=release/image.tar`, the archive release.yml pushes to ghcr.io.
 #
 # What the project sets before the include:
 #   IMAGE             the tag it is built as (default: <folder>:local)
@@ -44,5 +44,5 @@ image-lint: ## hadolint, and the policy: frontend and bases by digest, distroles
 image-check: $(IMAGE_DEPS) ## BuildKit's checks; IMAGE for each of PLATFORMS: architecture, user, environment, IMAGE_CHECK restricted, clean stop
 	@$(IMAGE_SH) check
 
-image-oci: $(IMAGE_DEPS) ## Every platform of PLATFORMS in one OCI archive, OCI=<file>, for the publishing job to push
+image-oci: $(IMAGE_DEPS) ## Every platform of PLATFORMS in one OCI archive, OCI=<file>, for a release to publish
 	@$(IMAGE_SH) oci "$(OCI)"

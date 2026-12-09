@@ -120,6 +120,41 @@ for (const [name, file, mutate, expected] of cases) {
     await Deno.writeTextFile(path, original);
   }
 }
+// A noindex page, out of the sitemap, is checked for accessibility too: one that skips a heading level fails.
+const unlisted = `${root}/_site/legal.html`;
+const notFound = await Deno.readTextFile(`${root}/_site/404.html`);
+const skipsLevel = notFound.replace(
+  /<h1>([^<]*)<\/h1>/,
+  "<h1>$1</h1><h3>$1</h3>",
+);
+if (skipsLevel === notFound) {
+  throw new Error("legal.html: no <h1> to follow in 404.html");
+}
+await Deno.writeTextFile(unlisted, skipsLevel);
+try {
+  const result = await new Deno.Command(Deno.execPath(), {
+    args: [
+      "eval",
+      "--config",
+      "website/deno.jsonc",
+      `import { a11y } from "./website/a11y.ts"; await a11y("${root}/_site");`,
+    ],
+    stdout: "piped",
+    stderr: "piped",
+  }).output();
+  const output = new TextDecoder().decode(result.stderr);
+  if (
+    result.success ||
+    !output.includes("/legal.html at 1280px, light: heading-order")
+  ) {
+    throw new Error(
+      `a noindex page was not checked for accessibility: ${output}`,
+    );
+  }
+  console.log("rejection: noindex page's accessibility OK");
+} finally {
+  await Deno.remove(unlisted);
+}
 // The same source, declared in the plugin's csp option, passes.
 {
   const page = `${root}/_site/index.html`;

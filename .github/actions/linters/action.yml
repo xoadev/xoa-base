@@ -1,5 +1,5 @@
-# The linters of lint/*.mk on a runner that does not bring them: GitHub's, where a public repository runs. XOA's own
-# runners and agents have them in their image (by-fros/cloud). Called by SHA, after actions/setup-go's Go:
+# The linters of lint/*.mk on a runner that does not bring them: GitHub's, where a public repository runs. On acaixa's
+# runners they come from acaixa's catalog instead. Called by SHA, after actions/setup-go's Go:
 #
 #   - uses: xoadev/xoa-base/.github/actions/linters@<sha> # vX.Y.Z
 #
