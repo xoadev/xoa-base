@@ -185,7 +185,8 @@ check() {
 oci() {
   local file=${1:-}
   [[ -n "$file" ]] || fail "oci: name the archive, make image-oci OCI=<file>"
-  # An OCI archive of several platforms needs a buildx builder of its own (docker/setup-buildx-action creates one).
+  # An OCI archive of several platforms needs containerd's image store, or a buildx builder of its own
+  # (docker/setup-buildx-action creates one).
   # shellcheck disable=SC2086 # IMAGE_BUILD_ARGS is a list of flags
   docker buildx build --platform "$PLATFORMS" --output "type=oci,dest=$file" --tag "$IMAGE" \
     --file "$IMAGE_DOCKERFILE" ${IMAGE_BUILD_ARGS:-} "$IMAGE_CONTEXT"
