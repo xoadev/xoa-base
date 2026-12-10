@@ -3,7 +3,8 @@
 #
 # A release alone is its tag and its notes. A release with an artifact names the make target that builds it, `build`:
 # - it runs at the draft's commit, once `check` is green there, with a token that only reads;
-# - it gets VERSION (X.Y.Z, or dev with no draft), BUILD_NUMBER and RELEASE_IMAGE (where the image goes);
+# - it gets VERSION (X.Y.Z, or dev with no draft), BUILD_NUMBER, RELEASE_IMAGE (where the image goes) and
+#   REGISTRY_TOKEN, which only reads the repository and its packages (a private base image, data it publishes);
 # - with `environment`, it runs in that GitHub environment, which only main should take, and gets SECRETS, a folder
 #   with each of the environment's secrets as a file named after it, gone when the build ends: for an artifact that
 #   is signed with a key of the project's (an APK's keystore). The caller passes no `secrets: inherit`, so that the
@@ -21,7 +22,7 @@
 #       permissions:
 #         contents: write # see the draft, its files, publishing it
 #         actions: read # read the check of the commit
-#         packages: write # the image, when there is one
+#         packages: write # the image, when there is one; read, at least, for the build
 #         id-token: write # attest or sign, keyless
 #         attestations: write # store a public repository's attestations
 #       uses: xoadev/xoa-base/.github/workflows/release.yml@<sha> # vX.Y.Z
@@ -168,6 +169,7 @@ jobs:
     permissions:
       contents: read
       actions: read # read the check of the commit
+      packages: read # REGISTRY_TOKEN's
     env:
       SHA: ${{ needs.what.outputs.sha }}
     steps:
@@ -245,6 +247,7 @@ jobs:
           VERSION: ${{ needs.what.outputs.version }}
           IMAGE: ${{ inputs.image-name || format('ghcr.io/{0}', github.repository) }}
           SECRETS: ${{ inputs.environment != '' && format('{0}/secrets', runner.temp) || '' }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           rm -rf release
           read -ra target <<< "$TARGET"
