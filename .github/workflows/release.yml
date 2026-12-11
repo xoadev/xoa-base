@@ -14,8 +14,8 @@
 #     as X.Y.Z, and as `latest` unless `latest` is false;
 #   - `release/notes.md` is appended to the draft's notes.
 # The files and the image are then attested (a private repository's are signed keyless with cosign, each file's bundle
-# beside it) by a job that runs no project code. With `publish` false it builds and publishes nothing, the files left
-# as the run's artifact.
+# beside it) by a job that runs no project code, and only then does the image take X.Y.Z. With `publish` false it
+# builds and publishes nothing, the files left as the run's artifact.
 #
 #   jobs:
 #     release:
@@ -330,7 +330,9 @@ jobs:
           echo "any=$([[ -n "$(ls -A release)" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "image=$([[ -f "$RUNNER_TEMP/extra/image.tar" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
-      - name: Push the image, unless the tag exists
+      # The image goes up under the run's own tag, and takes its version only once it and the files are signed: a
+      # signing that fails (Sigstore down) leaves no X.Y.Z behind, and running it again pushes as the first time.
+      - name: Push the image under the run's tag
         id: image
         if: steps.files.outputs.image == 'true'
         env:
@@ -339,22 +341,11 @@ jobs:
         run: |
           image=${IMAGE_NAME:-ghcr.io/${GITHUB_REPOSITORY,,}}
           skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$REGISTRY_TOKEN"
-          # A tag is pushed once, even by a run again after one that pushed it and failed later: "manifest unknown" is
-          # the registry saying it does not exist yet, and any other failure stops here rather than risk rewriting it.
-          if error=$(skopeo inspect --raw "docker://$image:$VERSION" 2>&1 > /dev/null); then
-            echo "::error title=Published::$image:$VERSION already exists, and a published tag is never rewritten;" \
-              "if its release is still a draft, delete that version of the package and run this again" >&2
-            exit 1
-          fi
-          case "$error" in
-            *"manifest unknown"* | *"not found"*) ;;
-            *) echo "::error::cannot tell whether $image:$VERSION exists: $error" >&2; exit 1 ;;
-          esac
           skopeo copy --all --quiet --digestfile "$RUNNER_TEMP/digest" \
-            "oci-archive:$RUNNER_TEMP/extra/image.tar" "docker://$image:$VERSION"
+            "oci-archive:$RUNNER_TEMP/extra/image.tar" "docker://$image:release-$VERSION-run$GITHUB_RUN_ID"
           echo "name=$image" >> "$GITHUB_OUTPUT"
           echo "digest=$(cat "$RUNNER_TEMP/digest")" >> "$GITHUB_OUTPUT"
-          echo "pushed $image:$VERSION@$(cat "$RUNNER_TEMP/digest")"
+          echo "pushed $image:release-$VERSION-run$GITHUB_RUN_ID@$(cat "$RUNNER_TEMP/digest")"
 
       - name: Attest the files (public repository)
         if: steps.files.outputs.any == 'true' && !github.event.repository.private
@@ -400,6 +391,29 @@ jobs:
           for file in release/*; do
             cosign sign-blob --yes --bundle "$file.sigstore.json" "$file" > /dev/null
           done
+
+      # A published tag is never rewritten: X.Y.Z is free, or already this image, tagged by this run before a later
+      # step failed. "manifest unknown" is the registry saying it does not exist, and any other failure stops here.
+      - name: The image under its version
+        if: steps.files.outputs.image == 'true'
+        env:
+          IMAGE: ${{ steps.image.outputs.name }}
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          if skopeo inspect --raw "docker://$IMAGE:$VERSION" > "$RUNNER_TEMP/manifest" 2> "$RUNNER_TEMP/error"; then
+            if [[ "sha256:$(sha256sum < "$RUNNER_TEMP/manifest" | cut -d' ' -f1)" != "$DIGEST" ]]; then
+              echo "::error title=Published::$IMAGE:$VERSION already exists as another image, and a published tag is" \
+                "never rewritten" >&2
+              exit 1
+            fi
+          else
+            case "$(cat "$RUNNER_TEMP/error")" in
+              *"manifest unknown"* | *"not found"*) ;;
+              *) echo "::error::cannot tell whether $IMAGE:$VERSION exists: $(cat "$RUNNER_TEMP/error")" >&2; exit 1 ;;
+            esac
+          fi
+          skopeo copy --all --quiet --preserve-digests "docker://$IMAGE@$DIGEST" "docker://$IMAGE:$VERSION"
+          echo "tagged $IMAGE:$VERSION@$DIGEST"
 
       # The draft says what went in; the build's notes say what was built, below it. `--clobber` only ever replaces a
       # draft's files: a published release is refused above.
