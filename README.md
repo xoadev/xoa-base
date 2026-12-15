@@ -112,6 +112,16 @@ buildx for an image, the project's toolchain for a build, Python for the infrast
 repository's pull requests come from anyone, so a fork's takes GitHub's runners, as this
 repository's `check.yml` does.
 
+**An agent**: `agent.yml` runs a project's agent as a job on a labelled issue, on a runner of the
+project's own (`runs-on`, one label of acaixa's template with the profile of the agent's job). It is
+only glue: it trusts the gateway, checks out the project, takes the agent's repository at a SHA the
+caller pins (`agent-repo`, `agent-ref`, read with its own sealed credential, `agent-token`) and runs
+that repository's script, which routes the event to an issue, prepares the session and talks with
+the issue's people until it has been idle or has run too long, when it is saved as an artifact for
+the next event. The credentials are the caller's, sealed in its `.acaixa/runners.toml`; its workflow
+gives the job placeholders, and takes only `issues: labeled` and `workflow_dispatch`, the triggers
+whose runs get a credential sealed for `main`. Its first lines are the contract.
+
 ## Development
 
 `make help` lists the targets and what each checks; CI runs `make check` across its jobs, plus
