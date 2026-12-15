@@ -1,7 +1,8 @@
 # A project's agent, run as a job on a labelled issue: only the glue is here. The agent's role, settings, plugin and
-# the scripts that drive `claude -p` are the agent repository's, which the caller names and pins by SHA, so nothing in
-# this repository depends on it. A project calls it by SHA with the two triggers that carry its sealed credentials (a
-# run of a pull request's own events gets none of a credential sealed for `main`):
+# the scripts that drive `claude -p` are xoa-obradoiro's, which this workflow takes at `agent-ref`, `main` unless the
+# caller says another: they change once, for every project, and nothing in this repository depends on them. A project
+# calls it by SHA with the two triggers that carry its sealed credentials (a run of a pull request's own events gets
+# none of a credential sealed for `main`):
 #
 #   on:
 #     issues:
@@ -21,13 +22,12 @@
 #       uses: xoadev/xoa-base/.github/workflows/agent.yml@<sha> # vX.Y.Z
 #       with:
 #         runs-on: xoa-3g-2cpu-amd64-agent
-#         agent-repo: <owner>/<repository>
-#         agent-ref: <full sha>
-#         agent-token: <the placeholder of a sealed credential that reads that repository>
 #
-# The job's GitHub and Claude tokens are placeholders as well: the central gateway swaps each for the project's sealed
-# credential (`.acaixa/runners.toml`), and the profile `runs-on` names says what the job reaches. The job is named
-# `<the caller's job> / session`. No `secrets:`: nothing here reads one.
+# The tokens are constants of this workflow, placeholders worth nothing outside acaixa's gateway, which swaps each for
+# the project's sealed credential (`.acaixa/runners.toml`): `ghs_agent_placeholder` for GitHub,
+# `ghs_obradoiro_read_placeholder` for reading the agent's repository and `placeholder` for Claude. The profile
+# `runs-on` names says what the job reaches. No `secrets:`: nothing here reads one. Whoever can push to the agent's
+# `main` changes every project's agent at once, and it runs with each project's sealed credentials.
 name: agent
 
 on:
@@ -38,25 +38,13 @@ on:
         type: string
         required: true
       agent-repo:
-        description: The agent's repository, as `owner/name`
+        description: The agent's repository, as `owner/name`; the caller's own is not fetched again
         type: string
-        required: true
+        default: xoadev/xoa-obradoiro
       agent-ref:
-        description: The commit of the agent's repository to run, a full SHA
+        description: The branch or tag of the agent's repository to run
         type: string
-        required: true
-      agent-token:
-        description: The placeholder of the sealed credential that reads the agent's repository
-        type: string
-        required: true
-      github-token:
-        description: The placeholder of the sealed credential the session writes to GitHub with
-        type: string
-        default: ghs_agent_placeholder
-      claude-token:
-        description: The placeholder of the sealed credential for Claude
-        type: string
-        default: placeholder
+        default: main
       listens:
         description: The senders whose words the session reads, separated by spaces
         type: string
@@ -69,19 +57,17 @@ on:
         description: Minutes at most of a session, saved and ended after them
         type: number
         default: 420
-      script:
-        description: The agent's script, in its repository, which takes route, prepare, session and hook
-        type: string
-        default: agents/proyecto/converse.py
 
 permissions: {}
 
 jobs:
   session:
-    # An event of a sender it does not listen to starts no runner at all.
+    # An event of a sender it does not listen to, or a label that is not `agent`, starts no runner at all.
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      contains(format(' {0} ', inputs.listens), format(' {0} ', github.event.sender.login))
+      (github.event.label.name == 'agent' &&
+        contains(format(' {0} ', inputs.listens), format(' {0} ', github.event.sender.login)))
+    name: session #${{ github.event.issue.number || github.event.inputs.issue }}
     runs-on: ${{ inputs.runs-on }}
     timeout-minutes: 480
     permissions:
@@ -94,8 +80,8 @@ jobs:
       cancel-in-progress: false
     env:
       # The central gateway swaps them for the project's credentials.
-      GH_TOKEN: ${{ inputs.github-token }}
-      CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.claude-token }}
+      GH_TOKEN: ghs_agent_placeholder
+      CLAUDE_CODE_OAUTH_TOKEN: placeholder
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
       AGENT_LISTENS: ${{ inputs.listens }}
       AGENT_IDLE_MINUTES: ${{ inputs.idle-minutes }}
@@ -116,22 +102,25 @@ jobs:
         with:
           persist-credentials: false
 
-      # The agent's repository at the commit named, its archive read with its own credential: the commit is what runs,
-      # whatever a branch of the project's holds.
+      # The agent's repository at the branch or tag named, its archive read with its own credential: a project does not
+      # carry it. The caller's own repository, when it is the agent's, is the checkout above.
       - name: Fetch the agent
         env:
-          GH_TOKEN: ${{ inputs.agent-token }}
+          GH_TOKEN: ghs_obradoiro_read_placeholder
           AGENT_REPO: ${{ inputs.agent-repo }}
           AGENT_REF: ${{ inputs.agent-ref }}
-          AGENT_SCRIPT: ${{ inputs.script }}
         run: |
-          [[ "$AGENT_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::agent-ref is not a full SHA: $AGENT_REF" >&2; exit 1; }
-          [[ "$AGENT_REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || { echo "::error::agent-repo is not owner/name" >&2; exit 1; }
-          mkdir "$RUNNER_TEMP/agent"
-          gh api "repos/$AGENT_REPO/tarball/$AGENT_REF" > "$RUNNER_TEMP/agent.tar.gz"
-          tar -xzf "$RUNNER_TEMP/agent.tar.gz" -C "$RUNNER_TEMP/agent" --strip-components=1
-          [ -f "$RUNNER_TEMP/agent/$AGENT_SCRIPT" ] || { echo "::error::$AGENT_SCRIPT is not in $AGENT_REPO at $AGENT_REF" >&2; exit 1; }
-          echo "CONVERSE=$RUNNER_TEMP/agent/$AGENT_SCRIPT" >> "$GITHUB_ENV"
+          agent="$GITHUB_WORKSPACE"
+          if [ "${AGENT_REPO,,}" != "${GITHUB_REPOSITORY,,}" ]; then
+            [[ "$AGENT_REF" =~ ^[A-Za-z0-9._/-]{1,100}$ && "$AGENT_REF" != *..* ]] || { echo "::error::agent-ref is not a branch or tag name: $AGENT_REF" >&2; exit 1; }
+            [[ "$AGENT_REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || { echo "::error::agent-repo is not owner/name" >&2; exit 1; }
+            agent="$RUNNER_TEMP/agent"
+            mkdir "$agent"
+            gh api "repos/$AGENT_REPO/tarball/$AGENT_REF" > "$RUNNER_TEMP/agent.tar.gz"
+            tar -xzf "$RUNNER_TEMP/agent.tar.gz" -C "$agent" --strip-components=1
+          fi
+          [ -f "$agent/agents/proyecto/converse.py" ] || { echo "::error::agents/proyecto/converse.py is not in $AGENT_REPO at $AGENT_REF" >&2; exit 1; }
+          echo "CONVERSE=$agent/agents/proyecto/converse.py" >> "$GITHUB_ENV"
 
       - name: Find the issue the event is for
         id: route
