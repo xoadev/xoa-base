@@ -1,0 +1,152 @@
+# A project's agent, run as a job on a labelled issue: only the glue is here. The agent's role, settings, plugin and
+# the scripts that drive `claude -p` are xoa-obradoiro's, which this workflow takes at `agent-ref`, `main` unless the
+# caller says another: they change once, for every project, and nothing in this repository depends on them. A project
+# calls it by SHA with the two triggers that carry its sealed credentials (a run of a pull request's own events gets
+# none of a credential sealed for `main`):
+#
+#   on:
+#     issues:
+#       types: [labeled]
+#     workflow_dispatch:
+#       inputs:
+#         issue:
+#           description: The issue with the task
+#           required: true
+#           type: number
+#   jobs:
+#     agent:
+#       permissions:
+#         contents: read
+#         issues: read
+#         pull-requests: read
+#       uses: xoadev/xoa-base/.github/workflows/agent.yml@<sha> # vX.Y.Z
+#       with:
+#         runs-on: xoa-3g-2cpu-amd64-agent
+#
+# The tokens are constants of this workflow, placeholders worth nothing outside acaixa's gateway, which swaps each for
+# the project's sealed credential (`.acaixa/runners.toml`): `ghs_agent_placeholder` for GitHub,
+# `ghs_obradoiro_read_placeholder` for reading the agent's repository and `placeholder` for Claude. The profile
+# `runs-on` names says what the job reaches. No `secrets:`: nothing here reads one. Whoever can push to the agent's
+# `main` changes every project's agent at once, and it runs with each project's sealed credentials.
+name: agent
+
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: The session's runner, one label of the project's own, as `xoa-3g-2cpu-amd64-agent`
+        type: string
+        required: true
+      agent-repo:
+        description: The agent's repository, as `owner/name`; the caller's own is not fetched again
+        type: string
+        default: xoadev/xoa-obradoiro
+      agent-ref:
+        description: The branch or tag of the agent's repository to run
+        type: string
+        default: main
+      listens:
+        description: The senders whose words the session reads, separated by spaces
+        type: string
+        default: xoa-mestre[bot] javierfreire
+      idle-minutes:
+        description: Minutes with nobody writing after which the session is saved and ends
+        type: number
+        default: 20
+      max-minutes:
+        description: Minutes at most of a session, saved and ended after them
+        type: number
+        default: 420
+
+permissions: {}
+
+jobs:
+  session:
+    # An event of a sender it does not listen to, or a label that is not `agent`, starts no runner at all.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.label.name == 'agent' &&
+        contains(format(' {0} ', inputs.listens), format(' {0} ', github.event.sender.login)))
+    name: "session #${{ github.event.issue.number || github.event.inputs.issue }}"
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 480
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    # A session of an issue never runs twice at once: the second event waits for the first to be saved.
+    concurrency:
+      group: agent-${{ github.repository }}-${{ github.event.issue.number || github.event.inputs.issue }}
+      cancel-in-progress: false
+    env:
+      # The central gateway swaps them for the project's credentials.
+      GH_TOKEN: ghs_agent_placeholder
+      CLAUDE_CODE_OAUTH_TOKEN: placeholder
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+      AGENT_LISTENS: ${{ inputs.listens }}
+      AGENT_IDLE_MINUTES: ${{ inputs.idle-minutes }}
+      AGENT_MAX_MINUTES: ${{ inputs.max-minutes }}
+    steps:
+      # GitHub is reached through the central gateway, whose authority git and gh must trust too.
+      - name: Trust the gateway
+        run: |
+          cat /etc/ssl/certs/ca-certificates.crt "$ACAIXA_GATEWAY_CA" > "$RUNNER_TEMP/ca.pem"
+          {
+            echo "GIT_SSL_CAINFO=$RUNNER_TEMP/ca.pem"
+            echo "SSL_CERT_FILE=$RUNNER_TEMP/ca.pem"
+            echo "NODE_EXTRA_CA_CERTS=$ACAIXA_GATEWAY_CA"
+          } >> "$GITHUB_ENV"
+
+      # The project's own repository, the work tree. The agent cannot take its credentials from it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The agent's repository at the branch or tag named, its archive read with its own credential: a project does not
+      # carry it. The caller's own repository, when it is the agent's, is the checkout above.
+      - name: Fetch the agent
+        env:
+          GH_TOKEN: ghs_obradoiro_read_placeholder
+          AGENT_REPO: ${{ inputs.agent-repo }}
+          AGENT_REF: ${{ inputs.agent-ref }}
+        run: |
+          fail() { echo "::error::$1" >&2; exit 1; }
+          script=agents/proyecto/converse.py
+          agent="$GITHUB_WORKSPACE"
+          if [ "${AGENT_REPO,,}" != "${GITHUB_REPOSITORY,,}" ]; then
+            [[ "$AGENT_REF" =~ ^[A-Za-z0-9._/-]{1,100}$ && "$AGENT_REF" != *..* ]] ||
+              fail "agent-ref is not a branch or tag name: $AGENT_REF"
+            [[ "$AGENT_REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || fail "agent-repo is not owner/name"
+            agent="$RUNNER_TEMP/agent"
+            mkdir "$agent"
+            gh api "repos/$AGENT_REPO/tarball/$AGENT_REF" > "$RUNNER_TEMP/agent.tar.gz"
+            tar -xzf "$RUNNER_TEMP/agent.tar.gz" -C "$agent" --strip-components=1
+          fi
+          [ -f "$agent/$script" ] || fail "$script is not in $AGENT_REPO at $AGENT_REF"
+          echo "CONVERSE=$agent/$script" >> "$GITHUB_ENV"
+
+      - name: Find the issue the event is for
+        id: route
+        run: python3 "$CONVERSE" route
+
+      - name: Prepare the session
+        if: steps.route.outputs.issue != ''
+        run: python3 "$CONVERSE" prepare
+
+      - name: Talk with the mestre, through the issue and its pull requests
+        if: steps.route.outputs.issue != ''
+        env:
+          ISSUE: ${{ steps.route.outputs.issue }}
+        run: python3 "$CONVERSE" session
+
+      - name: Keep the paused session for the next word
+        if: always() && steps.route.outputs.issue != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-session-${{ steps.route.outputs.issue }}
+          path: |
+            ~/.claude/projects
+            ~/agent-state
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 30
