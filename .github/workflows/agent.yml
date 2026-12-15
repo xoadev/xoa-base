@@ -67,7 +67,7 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       (github.event.label.name == 'agent' &&
         contains(format(' {0} ', inputs.listens), format(' {0} ', github.event.sender.login)))
-    name: session #${{ github.event.issue.number || github.event.inputs.issue }}
+    name: "session #${{ github.event.issue.number || github.event.inputs.issue }}"
     runs-on: ${{ inputs.runs-on }}
     timeout-minutes: 480
     permissions:
@@ -110,17 +110,20 @@ jobs:
           AGENT_REPO: ${{ inputs.agent-repo }}
           AGENT_REF: ${{ inputs.agent-ref }}
         run: |
+          fail() { echo "::error::$1" >&2; exit 1; }
+          script=agents/proyecto/converse.py
           agent="$GITHUB_WORKSPACE"
           if [ "${AGENT_REPO,,}" != "${GITHUB_REPOSITORY,,}" ]; then
-            [[ "$AGENT_REF" =~ ^[A-Za-z0-9._/-]{1,100}$ && "$AGENT_REF" != *..* ]] || { echo "::error::agent-ref is not a branch or tag name: $AGENT_REF" >&2; exit 1; }
-            [[ "$AGENT_REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || { echo "::error::agent-repo is not owner/name" >&2; exit 1; }
+            [[ "$AGENT_REF" =~ ^[A-Za-z0-9._/-]{1,100}$ && "$AGENT_REF" != *..* ]] ||
+              fail "agent-ref is not a branch or tag name: $AGENT_REF"
+            [[ "$AGENT_REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || fail "agent-repo is not owner/name"
             agent="$RUNNER_TEMP/agent"
             mkdir "$agent"
             gh api "repos/$AGENT_REPO/tarball/$AGENT_REF" > "$RUNNER_TEMP/agent.tar.gz"
             tar -xzf "$RUNNER_TEMP/agent.tar.gz" -C "$agent" --strip-components=1
           fi
-          [ -f "$agent/agents/proyecto/converse.py" ] || { echo "::error::agents/proyecto/converse.py is not in $AGENT_REPO at $AGENT_REF" >&2; exit 1; }
-          echo "CONVERSE=$agent/agents/proyecto/converse.py" >> "$GITHUB_ENV"
+          [ -f "$agent/$script" ] || fail "$script is not in $AGENT_REPO at $AGENT_REF"
+          echo "CONVERSE=$agent/$script" >> "$GITHUB_ENV"
 
       - name: Find the issue the event is for
         id: route
