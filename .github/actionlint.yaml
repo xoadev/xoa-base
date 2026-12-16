@@ -1,7 +1,6 @@
 # The labels of acaixa's runners, which actionlint cannot know: acaixa's and its classes (.acaixa/runners.toml).
 self-hosted-runner:
   labels:
-    - acaixa
-    - 1g-1cpu
-    - 3g-2cpu
-    - 3g-2cpu-docker
+    - xoa-1g-1cpu
+    - xoa-3g-2cpu
+    - xoa-3g-2cpu-docker
