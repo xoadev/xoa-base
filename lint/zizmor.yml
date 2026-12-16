@@ -1,0 +1,7 @@
+# zizmor's default for a project with no .github/zizmor.yml (lint/actions.mk), which replaces it when it has one.
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        # The agent's workflow is defined in xoa-obradoiro, so a project follows its main instead of a commit.
+        xoadev/xoa-base/.github/workflows/agent.yml: ref-pin
