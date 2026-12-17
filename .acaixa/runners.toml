@@ -67,3 +67,85 @@ allow = [
   "gcr.io",
   "storage.googleapis.com",
 ]
+
+# The agent's session (runs-on xoa-3g-2cpu-amd64-agent): a developer for this repository, started by an issue
+# labelled `agent` (AGENTS.md). The runner is the check's, the smallest that runs make check, with Claude Code beside
+# it. Its tools are the file's but Docker and buildx, which only the image's check uses and the session has no engine
+# for, and Claude Code, which only the session needs; Playwright's browser is amd64's, hence the arch. GitHub, Anthropic
+# and the agent's repository go through the central gateway, which swaps the placeholders for the credentials below; the
+# network is only what the linters and the website's checks download.
+[profiles.agent]
+tools = [
+  "actionlint",
+  "editorconfig-checker",
+  "hadolint",
+  "rumdl",
+  "shellcheck",
+  "shfmt",
+  "typos",
+  "yamlfmt",
+  "zizmor",
+  "ruff",
+  "python",
+  "deno",
+  "playwright-chromium",
+  "opentofu",
+  "gh",
+  "jq",
+  "claude-code",
+]
+credentials = ["claude", "github", "obradoiro"]
+network = { only = [
+  "codeload.github.com",
+  "raw.githubusercontent.com",
+  "*.actions.githubusercontent.com",
+  "objects.githubusercontent.com",
+  "objects-origin.githubusercontent.com",
+  "github-releases.githubusercontent.com",
+  "release-assets.githubusercontent.com",
+  "*.blob.core.windows.net",
+  "deno.land",
+  "cdn.jsdelivr.net",
+  "jsr.io",
+  "registry.npmjs.org",
+] }
+
+# The credentials of the agent's session, in clear: what each one authorizes is what a pull request shows. Javi
+# signs them with `make references REPO=xoadev/xoa-base REF=<branch>` in xoa-obradoiro, and the `signature` of each
+# goes beside its fields: until then this file is refused, and nothing here is merged.
+
+# Javi's `claude setup-token`: inference only.
+[credentials.claude]
+secret = "claude-agent"
+kind = "header"
+hosts = ["api.anthropic.com"]
+header = "Authorization"
+prefix = "Bearer "
+placeholder = "placeholder"
+branches = ["main"]
+
+# The agent's GitHub in this repository, as the App xoa-obradoiro: code, pull requests and issues, Actions to read,
+# no workflows.
+[credentials.github]
+secret = "agents-app"
+kind = "github-app"
+hosts = ["api.github.com", "github.com"]
+app = 6214110
+organization = "xoadev"
+repositories = ["xoa-base"]
+permissions = { actions = "read", contents = "write", issues = "write", pull_requests = "write" }
+placeholder = "ghs_agent_placeholder"
+branches = ["main"]
+
+# The agent's own repository, read-only: its role and the scripts that drive the session (the agent workflow fetches
+# them with this).
+[credentials.obradoiro]
+secret = "agents-app"
+kind = "github-app"
+hosts = ["api.github.com", "github.com"]
+app = 6214110
+organization = "xoadev"
+repositories = ["xoa-obradoiro"]
+permissions = { contents = "read" }
+placeholder = "ghs_obradoiro_read_placeholder"
+branches = ["main"]
