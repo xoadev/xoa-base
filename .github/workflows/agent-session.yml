@@ -1,0 +1,26 @@
+# This repository's own agent (xoadev/xoa-obradoiro#47): its reusable workflow called from here, as any project calls it,
+# with the two triggers that carry the repository's credentials. A paused session is resumed with workflow_dispatch.
+# No issue_comment, which would run main's workflow with write permissions for anyone's comment.
+name: agent-session
+
+on:
+  issues:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: The issue with the task
+        required: true
+        type: number
+
+permissions: {}
+
+jobs:
+  agent:
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    uses: ./.github/workflows/agent.yml
+    with:
+      runs-on: xoa-3g-2cpu-agent

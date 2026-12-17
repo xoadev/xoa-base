@@ -39,6 +39,46 @@ attach = "link"
 [trees.playwright]
 attach = "link"
 
+# The development agent's session (runs-on `xoa-3g-2cpu-agent`): the linters and Deno to run `make lint` and the checks
+# that need no container engine, and Claude Code. GitHub and Anthropic are reached through the central gateway, which
+# swaps the placeholders for the references' credentials; neither's host is listed here, so what reaches them carries a
+# credential. The profile only narrows the network, so any branch may ask for it: its credentials are for main's runs.
+[profiles.agent]
+tools = [
+  "actionlint",
+  "editorconfig-checker",
+  "hadolint",
+  "rumdl",
+  "shellcheck",
+  "shfmt",
+  "typos",
+  "yamlfmt",
+  "zizmor",
+  "ruff",
+  "python",
+  "deno",
+  "opentofu",
+  "gh",
+  "jq",
+  "claude-code",
+]
+# Until the references of xoadev/xoa-base are in (acaixa/secrets.toml of xoa-obradoiro, `make references`), the session
+# has no credential and cannot talk to GitHub nor to Claude; the labels of the three go here then.
+credentials = []
+network = { only = [
+  "codeload.github.com",
+  "*.actions.githubusercontent.com",
+  "objects.githubusercontent.com",
+  "objects-origin.githubusercontent.com",
+  "github-releases.githubusercontent.com",
+  "release-assets.githubusercontent.com",
+  "*.blob.core.windows.net",
+  "deno.land",
+  "cdn.jsdelivr.net",
+  "jsr.io",
+  "registry.npmjs.org",
+] }
+
 # What the runner and the jobs reach directly: GitHub, its actions and their downloads, and its raw
 # files, which fetch-test takes xoa-base from as a project does; Deno's modules and packages (Lume
 # from deno.land, its Vento from jsDelivr, JSR, npm); and the registries of the test image's bases,

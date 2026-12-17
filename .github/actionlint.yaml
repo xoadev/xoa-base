@@ -4,3 +4,4 @@ self-hosted-runner:
     - xoa-1g-1cpu
     - xoa-3g-2cpu
     - xoa-3g-2cpu-docker
+    - xoa-3g-2cpu-agent
