@@ -2,7 +2,8 @@
 # tag, is never rewritten. Run by hand in this repository, and called by a project by SHA from a workflow_dispatch.
 #
 # A release alone is its tag and its notes. A release with an artifact names the make target that builds it, `build`:
-# - it runs at the draft's commit, once `check` is green there, with a token that only reads;
+# - it runs at the draft's commit, once `check` is green there, with a token that only reads (and `id-token: write`,
+#   which gives no permission by itself: see the job);
 # - it gets VERSION (X.Y.Z, or dev with no draft), BUILD_NUMBER, RELEASE_IMAGE (where the image goes) and
 #   REGISTRY_TOKEN, which only reads the repository and its packages (a private base image, data it publishes);
 # - with `environment`, it runs in that GitHub environment, which only main should take, and gets SECRETS, a folder
@@ -170,6 +171,10 @@ jobs:
       contents: read
       actions: read # read the check of the commit
       packages: read # REGISTRY_TOKEN's
+      # Only makes the job's OpenID Connect token requestable, and gives no permission by itself: on acaixa's runners
+      # the job-started hook uses it to ask its node for the secrets the repository's runners.toml names (an APK's
+      # keystore). Outside acaixa nothing asks for it. The caller grants it too, as for the attesting job.
+      id-token: write
     env:
       SHA: ${{ needs.what.outputs.sha }}
     steps:
