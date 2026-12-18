@@ -68,12 +68,8 @@ allow = [
   "storage.googleapis.com",
 ]
 
-# The agent's session (runs-on xoa-3g-2cpu-amd64-agent): a developer for this repository, started by an issue
-# labelled `agent` (AGENTS.md). The runner is the check's, the smallest that runs make check, with Claude Code beside
-# it. Its tools are the file's but Docker and buildx, which only the image's check uses and the session has no engine
-# for, and Claude Code, which only the session needs; Playwright's browser is amd64's, hence the arch. GitHub, Anthropic
-# and the agent's repository go through the central gateway, which swaps the placeholders for the credentials below; the
-# network is only what the linters and the website's checks download.
+# The agent's session (.github/workflows/agent-session.yml): no Docker, since it has no engine and the image's check
+# stays the CI's.
 [profiles.agent]
 tools = [
   "actionlint",
@@ -110,11 +106,9 @@ network = { only = [
   "registry.npmjs.org",
 ] }
 
-# The credentials of the agent's session, in clear: what each one authorizes is what a pull request shows. Javi
-# signs them with `make references REPO=xoadev/xoa-base REF=<branch>` in xoa-obradoiro, and the `signature` of each
-# goes beside its fields: until then this file is refused, and nothing here is merged.
+# Any change to a credential's fields voids its signature: the developer signs again with
+# `make references REPO=xoadev/xoa-base REF=<branch>` in xoa-obradoiro.
 
-# Javi's `claude setup-token`: inference only.
 [credentials.claude]
 secret = "claude-agent"
 kind = "header"
@@ -125,8 +119,6 @@ placeholder = "placeholder"
 branches = ["main"]
 signature = "acaixa-sig-v1:XMhArMbiIz-YcehkI22QNPivXud3IPbMmDOwXDbqB0k.33U9s-gR6F9RCBUUPNAcQBwUWFxqBqN9X9s26wCbeEyPQ7nSaNQ8qqwksxzf_yqdy81gNXVMHIkoNYkSkBJMDw"
 
-# The agent's GitHub in this repository, as the App xoa-obradoiro: code, workflows, pull requests and issues, and
-# Actions to read.
 [credentials.github]
 secret = "agents-app"
 kind = "github-app"
@@ -139,8 +131,7 @@ placeholder = "ghs_agent_placeholder"
 branches = ["main"]
 signature = "acaixa-sig-v1:XMhArMbiIz-YcehkI22QNPivXud3IPbMmDOwXDbqB0k.Yt94lTEaWHSoX2YH0CophiMulmYMI_Y-RvSYvIwPmfl5zfppQfD8D42fGi3PHBBLJZXNuQA5MHg7XhaK-1ozBA"
 
-# The agent's own repository, read-only: its role and the scripts that drive the session (the agent workflow fetches
-# them with this).
+# agent.yml fetches the agent's role and scripts from xoa-obradoiro with this.
 [credentials.obradoiro]
 secret = "agents-app"
 kind = "github-app"

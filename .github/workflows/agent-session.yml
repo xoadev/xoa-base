@@ -1,10 +1,5 @@
-# The obradoiro's agent for this repository: an issue labelled `agent` starts a session that opens a pull request,
-# which the mestre reviews and Javi merges. Only the session runs on acaixa's runners; the check keeps its own. The
-# two triggers are the ones that carry the sealed credentials (.acaixa/runners.toml), and both run main's file: a run
-# of a pull request's own events gets none of a credential sealed for `main`.
-#
-# It calls this repository's own agent.yml at the same commit, `./`: a SHA of itself would only ever name an older
-# copy, and the file that runs is main's, which only Javi's merges change.
+# Only these two triggers get the credentials (.acaixa/runners.toml, for `main`), and both run main's copy of this file
+# and of agent.yml: `./` rather than a SHA of itself, which could only name an older one.
 name: agent-session
 
 on:
@@ -27,5 +22,5 @@ jobs:
       pull-requests: read
     uses: ./.github/workflows/agent.yml
     with:
-      # make check, as the check's own jobs run it; Playwright's browser is amd64's.
+      # Playwright's browser is amd64's.
       runs-on: xoa-3g-2cpu-amd64-agent
