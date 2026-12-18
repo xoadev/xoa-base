@@ -1,0 +1,18 @@
+# A credential signed for xoadev/xoa-base, by a key made for this test and thrown away, and one sealed for a gateway
+# made the same way: acaixa-lint passes it for xoadev/xoa-base and refuses it for any other repository.
+tools = ["jq"]
+
+[credentials.github]
+secret = "agents-app"
+kind = "github-app"
+hosts = ["api.github.com"]
+app = 1
+organization = "xoadev"
+repositories = ["xoa-base"]
+permissions = { contents = "read" }
+placeholder = "ghs_placeholder"
+branches = ["main"]
+signature = "acaixa-sig-v1:SMY-PY-80o_GeyHPKpLZWiONaIbpSa_EwutVfpevWkY.S0WwuWQ-b6t6TkD6KNQT5teNonE6tHer7GCGahES5r9ohVatd3_mM03eYgNeYTACkWpKbZMp5o-eLn1Khmx_BQ"
+
+[credentials.sealed]
+sealed = "acaixa-sealed-v1:VxmXOpp92SpZpx-6sO46OE8cev50blpky_itxwnN9EJkz8BxNqFeWfK7CaWJBNOg8JUxGo5Xb_TEmIE0GzHkOB0SzbUcnl78CCv6UsHAFmv4ZKZYWGGc6Xkjl86KIHKJF1RXMFNc7xBHgjj6i4RKmPi0d27A6-oGlooqvp5OaqfZfXhBxobrQk0xDXo72OGmTmIHKW3MWBMui3xK9W-ocpxZpzQE2bKn1jWOhRDjrhSS03_Z2Qtsu-IPVTrczhNGAFyBfPB6g2R2BdyiKWRcVrj52gDPPC42lsPpH_l1UlQOscmYKO93PCpp2COEW5vBMtuxaD00t7DuuZ5fmVU91rpBrWVjpo53i0CngYZ-Grk"

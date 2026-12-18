@@ -1,0 +1,16 @@
+# The signed credential without its signature.
+tools = ["jq"]
+
+[credentials.github]
+secret = "agents-app"
+kind = "github-app"
+hosts = ["api.github.com"]
+app = 1
+organization = "xoadev"
+repositories = ["xoa-base"]
+permissions = { contents = "read" }
+placeholder = "ghs_placeholder"
+branches = ["main"]
+
+[credentials.sealed]
+sealed = "acaixa-sealed-v1:VxmXOpp92SpZpx-6sO46OE8cev50blpky_itxwnN9EJkz8BxNqFeWfK7CaWJBNOg8JUxGo5Xb_TEmIE0GzHkOB0SzbUcnl78CCv6UsHAFmv4ZKZYWGGc6Xkjl86KIHKJF1RXMFNc7xBHgjj6i4RKmPi0d27A6-oGlooqvp5OaqfZfXhBxobrQk0xDXo72OGmTmIHKW3MWBMui3xK9W-ocpxZpzQE2bKn1jWOhRDjrhSS03_Z2Qtsu-IPVTrczhNGAFyBfPB6g2R2BdyiKWRcVrj52gDPPC42lsPpH_l1UlQOscmYKO93PCpp2COEW5vBMtuxaD00t7DuuZ5fmVU91rpBrWVjpo53i0CngYZ-Grk"
