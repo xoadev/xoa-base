@@ -61,9 +61,19 @@ jobs:
         with:
           deno-version: v2.9.7
 
-      # acaixa, which acaixa-lint runs, is the job's own on acaixa's runners and private: GitHub's skip its checks.
+      # acaixa, which acaixa-lint runs, is the job's own on acaixa's runners and private: GitHub's skip its checks, and
+      # so refuse a change to the runners file, which only acaixa's runners can check.
       - if: env.GITHUB_RUNNER == 'true'
-        run: make lint ACAIXA_RUNNERS= content-test image-policy-test infra-test require-test fetch-test
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}
+        run: |
+          git fetch --quiet --depth=1 origin "$BASE"
+          if ! git diff --quiet FETCH_HEAD HEAD -- .acaixa/runners.toml; then
+            echo "::error file=.acaixa/runners.toml::changed, and only acaixa's runners can check it (make acaixa-lint)"
+            exit 1
+          fi
+      - if: env.GITHUB_RUNNER == 'true'
+        run: make lint ACAIXA_RUNNERS= content-test image-policy-test infra-test require-test acaixa-test fetch-test
       - if: env.GITHUB_RUNNER != 'true'
         run: make lint content-test image-policy-test infra-test require-test acaixa-test fetch-test
 

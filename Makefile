@@ -54,16 +54,29 @@ require-test: ## xoa-require says which tool is missing or too old, and how to g
 	  if out=$$($(MAKE) --no-print-directory "require-$${case%%:*}" 2>&1); then echo "require: $${case%%:*} passed" >&2; exit 1; fi; \
 	  grep -q "$${case#*:}: how to get it" <<< "$$out" || { echo "require: $${case%%:*}: $$out" >&2; exit 1; }; \
 	done; echo "require: OK"
-# test/acaixa/runners.toml is signed for xoadev/xoa-base; each of test/acaixa/rejected breaks it one way.
-acaixa-test: ## acaixa-lint passes test/acaixa/runners.toml for its repository, and refuses it for another and each rejected
+# test/acaixa/runners.toml is signed for xoadev/xoa-base; each of test/acaixa/rejected breaks it one way, and an acaixa
+# that fails without naming a credential must fail the check too. ACAIXA_RUNNERS= skips it, as it skips acaixa-lint.
+acaixa-test: ## acaixa-lint passes test/acaixa/runners.toml for its repository, and refuses it for another, each rejected and an acaixa that fails
+ifeq ($(ACAIXA_RUNNERS),)
+	@echo "acaixa: skipped, ACAIXA_RUNNERS is empty"
+else
 	@$(MAKE) --no-print-directory acaixa-lint ACAIXA_RUNNERS=test/acaixa/runners.toml ACAIXA_REPOSITORY=xoadev/xoa-base
 	@for case in "runners.toml:xoadev/other:does not hold" "rejected/changed.toml:xoadev/xoa-base:does not hold" \
-	  "rejected/unsigned.toml:xoadev/xoa-base:lack a \`signature\`" "rejected/unknown.toml:xoadev/xoa-base:unknown field"; do \
+	  "rejected/unsigned.toml:xoadev/xoa-base:lack a \`signature\`" "rejected/unknown.toml:xoadev/xoa-base:unknown field" \
+	  "rejected/sealed.toml:xoadev/xoa-base:a secret sealed by"; do \
 	  IFS=: read -r file repository reason <<< "$$case"; \
 	  if out=$$($(MAKE) --no-print-directory acaixa-lint ACAIXA_RUNNERS="test/acaixa/$$file" \
 	    ACAIXA_REPOSITORY="$$repository" 2>&1); then echo "acaixa: $$file for $$repository passed" >&2; exit 1; fi; \
 	  grep -qF "$$reason" <<< "$$out" || { echo "acaixa: $$file for $$repository: $$out" >&2; exit 1; }; \
-	done; echo "acaixa: OK"
+	done
+	@mkdir -p build/acaixa && printf '%s\n' '#!/bin/sh' 'case "$$1" in --version) echo "acaixa 0.3.0" ;; runners) ;;' \
+	  '*) echo "error: unexpected argument" >&2; exit 1 ;; esac' > build/acaixa/acaixa && chmod +x build/acaixa/acaixa
+	@if out=$$(PATH="$$PWD/build/acaixa:$$PATH" $(MAKE) --no-print-directory acaixa-lint \
+	  ACAIXA_RUNNERS=test/acaixa/runners.toml ACAIXA_REPOSITORY=xoadev/xoa-base 2>&1); then \
+	  echo "acaixa: an acaixa that fails passed" >&2; exit 1; fi; \
+	  grep -qF "unexpected argument" <<< "$$out" || { echo "acaixa: an acaixa that fails: $$out" >&2; exit 1; }
+	@echo "acaixa: OK"
+endif
 
 require-missing:
 	$(call xoa-require,xoa-base-no-such-tool,1.0.0,how to get it)
