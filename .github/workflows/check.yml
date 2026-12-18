@@ -61,7 +61,22 @@ jobs:
         with:
           deno-version: v2.9.7
 
-      - run: make lint content-test image-policy-test infra-test require-test fetch-test
+      # acaixa, which acaixa-lint runs, is the job's own on acaixa's runners and private: GitHub's skip its checks, and
+      # so refuse a change to the runners file, which only acaixa's runners can check: the branch's own, since it left
+      # its base.
+      - if: env.GITHUB_RUNNER == 'true'
+        env:
+          BASE: ${{ github.base_ref || github.event.repository.default_branch }}
+        run: |
+          git fetch --quiet --unshallow origin "$BASE"
+          if ! git diff --quiet "$(git merge-base FETCH_HEAD HEAD)" HEAD -- .acaixa/runners.toml; then
+            echo "::error file=.acaixa/runners.toml::changed, and only acaixa's runners can check it (make acaixa-lint)"
+            exit 1
+          fi
+      - if: env.GITHUB_RUNNER == 'true'
+        run: make lint ACAIXA_RUNNERS= content-test image-policy-test infra-test require-test acaixa-test fetch-test
+      - if: env.GITHUB_RUNNER != 'true'
+        run: make lint content-test image-policy-test infra-test require-test acaixa-test fetch-test
 
   # The test site's checks, as a project runs them in its own `make check`. acaixa's runners bring Deno and the
   # browser from the catalog; GitHub's, for a fork, install them.

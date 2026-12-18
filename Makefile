@@ -2,6 +2,7 @@
 include base.mk
 # The generic linters, as a project includes them; container/image.mk below brings hadolint.
 include lint/markdown.mk lint/yaml.mk lint/shell.mk lint/actions.mk lint/typos.mk lint/editorconfig.mk lint/python.mk
+include lint/acaixa.mk
 
 # The website's checks are a Lume plugin and a script, which the test site imports as a project's site does: its
 # build runs them, and its a11y task the accessibility check. A copy in build/ is what gets built and broken.
@@ -23,12 +24,12 @@ include container/image.mk
 INFRA := test/infra
 include infra/infra.mk
 
-.PHONY: check lint test format content-test fetch-test web-test image-policy-test image-test infra-test require-test require-missing require-old
+.PHONY: check lint test format acaixa-test content-test fetch-test web-test image-policy-test image-test infra-test require-test require-missing require-old
 
 check: lint test ## Everything CI runs but the image check, which needs Docker
 	@echo "check: OK"
 
-lint: md-lint yaml-lint shell-lint actions-lint typos-lint editorconfig-lint python-lint ## The Markdown, YAML, shell scripts, workflows and Python, and the checks' sources
+lint: md-lint yaml-lint shell-lint actions-lint typos-lint editorconfig-lint python-lint acaixa-lint ## The Markdown, YAML, shell scripts, workflows, Python and runners file, and the checks' sources
 	@deno fmt --check test/*.ts
 	@deno lint test/*.ts
 	@cd $(CHECKS_WEB) && deno fmt --check && deno lint
@@ -37,7 +38,7 @@ format: md-format yaml-format shell-format python-format ## Format the Markdown,
 	@deno fmt test/*.ts
 	@cd $(CHECKS_WEB) && deno fmt
 
-test: content-test web-test image-policy-test infra-test require-test ## The website's checks over the test site, the image policy over the test Dockerfiles, the plan check and xoa-require
+test: content-test web-test image-policy-test infra-test require-test acaixa-test ## The website's checks over the test site, the image policy over the test Dockerfiles, the plan check, xoa-require and acaixa-lint
 
 infra-test: ## plan_destroys.py's doctests, a destroying plan stopping infra-apply, and INFRA_VARIABLES reaching the plan as they are
 	$(INFRA_REQUIRE_PYTHON)
@@ -53,6 +54,31 @@ require-test: ## xoa-require says which tool is missing or too old, and how to g
 	  if out=$$($(MAKE) --no-print-directory "require-$${case%%:*}" 2>&1); then echo "require: $${case%%:*} passed" >&2; exit 1; fi; \
 	  grep -q "$${case#*:}: how to get it" <<< "$$out" || { echo "require: $${case%%:*}: $$out" >&2; exit 1; }; \
 	done; echo "require: OK"
+# test/acaixa/runners.toml is signed for xoadev/xoa-base; each of test/acaixa/rejected breaks it one way, and an acaixa
+# that fails without naming a credential must fail the check too. ACAIXA_RUNNERS= skips it, as it skips acaixa-lint.
+acaixa-test: ## acaixa-lint passes test/acaixa/runners.toml for its repository, and refuses it for another, each rejected and an acaixa that fails
+ifeq ($(ACAIXA_RUNNERS),)
+	@echo "acaixa: skipped, ACAIXA_RUNNERS is empty"
+else
+	@$(MAKE) --no-print-directory acaixa-lint ACAIXA_RUNNERS=test/acaixa/runners.toml ACAIXA_REPOSITORY=xoadev/xoa-base
+	@for case in "runners.toml:xoadev/other:does not hold" "rejected/changed.toml:xoadev/xoa-base:does not hold" \
+	  "rejected/unsigned.toml:xoadev/xoa-base:lack a \`signature\`" "rejected/unknown.toml:xoadev/xoa-base:unknown field" \
+	  "rejected/sealed.toml:xoadev/xoa-base:a secret sealed by" \
+	  "rejected/sealed-first.toml:xoadev/xoa-base:does not hold"; do \
+	  IFS=: read -r file repository reason <<< "$$case"; \
+	  if out=$$($(MAKE) --no-print-directory acaixa-lint ACAIXA_RUNNERS="test/acaixa/$$file" \
+	    ACAIXA_REPOSITORY="$$repository" 2>&1); then echo "acaixa: $$file for $$repository passed" >&2; exit 1; fi; \
+	  grep -qF "$$reason" <<< "$$out" || { echo "acaixa: $$file for $$repository: $$out" >&2; exit 1; }; \
+	done
+	@mkdir -p build/acaixa && printf '%s\n' '#!/bin/sh' 'case "$$1" in --version) echo "acaixa 0.3.0" ;; runners) ;;' \
+	  '*) echo "error: unexpected argument" >&2; exit 1 ;; esac' > build/acaixa/acaixa && chmod +x build/acaixa/acaixa
+	@if out=$$(PATH="$$PWD/build/acaixa:$$PATH" $(MAKE) --no-print-directory acaixa-lint \
+	  ACAIXA_RUNNERS=test/acaixa/runners.toml ACAIXA_REPOSITORY=xoadev/xoa-base 2>&1); then \
+	  echo "acaixa: an acaixa that fails passed" >&2; exit 1; fi; \
+	  grep -qF "unexpected argument" <<< "$$out" || { echo "acaixa: an acaixa that fails: $$out" >&2; exit 1; }
+	@echo "acaixa: OK"
+endif
+
 require-missing:
 	$(call xoa-require,xoa-base-no-such-tool,1.0.0,how to get it)
 require-old:

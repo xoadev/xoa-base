@@ -81,7 +81,12 @@ Each says in its first lines what it checks and how. The tools come with the mac
 `make`: on acaixa's runners from acaixa's catalog, on GitHub's from
 `uses: xoadev/xoa-base/.github/actions/linters@<sha>` after `actions/setup-go`, and anywhere else
 they are installed by hand; a `.mk` fails saying which one is missing or too old. `editorconfig.mk`
-checks the project's own `.editorconfig`, which `shell.mk`'s shfmt also follows.
+checks the project's own `.editorconfig`, which `shell.mk`'s shfmt also follows. `acaixa.mk` checks
+a project's `.acaixa/runners.toml` with the acaixa of acaixa's runners, which GitHub's lack: a job
+there runs `make lint ACAIXA_RUNNERS=`. It proves that each credential's signature holds for its
+fields and the repository, not that its signer is one of the secret's `authorizers`, which only the
+central gateway knows; a sealed credential, which only the central gateway opens, is checked for
+its prefix alone.
 
 **`website/`** is a Lume plugin the site imports by the same commit, and `website/web.mk` its
 targets, included like the others: how, and the format of the site's prose it reads, in
@@ -127,4 +132,7 @@ the agent's `main` changes every project's agent at once. Its first lines are th
 
 `make help` lists the targets and what each checks; CI runs `make check` across its jobs, plus
 `fetch-test` and `image-test`. Beyond Deno, `make image-test` needs Docker with buildx and QEMU, and
-`make fetch-test` needs this commit on GitHub (`XOA_BASE_TEST=<sha>` for another).
+`make fetch-test` needs this commit on GitHub (`XOA_BASE_TEST=<sha>` for another). `acaixa-lint`
+and `acaixa-test` need acaixa, which only acaixa's runners have: elsewhere
+`make check ACAIXA_RUNNERS=` skips both, as CI does on GitHub's runners, where a change to
+`.acaixa/runners.toml` fails instead.
