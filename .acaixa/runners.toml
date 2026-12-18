@@ -123,6 +123,7 @@ header = "Authorization"
 prefix = "Bearer "
 placeholder = "placeholder"
 branches = ["main"]
+signature = "acaixa-sig-v1:XMhArMbiIz-YcehkI22QNPivXud3IPbMmDOwXDbqB0k.33U9s-gR6F9RCBUUPNAcQBwUWFxqBqN9X9s26wCbeEyPQ7nSaNQ8qqwksxzf_yqdy81gNXVMHIkoNYkSkBJMDw"
 
 # The agent's GitHub in this repository, as the App xoa-obradoiro: code, workflows, pull requests and issues, and
 # Actions to read.
@@ -136,6 +137,7 @@ repositories = ["xoa-base"]
 permissions = { actions = "read", contents = "write", issues = "write", pull_requests = "write", workflows = "write" }
 placeholder = "ghs_agent_placeholder"
 branches = ["main"]
+signature = "acaixa-sig-v1:XMhArMbiIz-YcehkI22QNPivXud3IPbMmDOwXDbqB0k.Yt94lTEaWHSoX2YH0CophiMulmYMI_Y-RvSYvIwPmfl5zfppQfD8D42fGi3PHBBLJZXNuQA5MHg7XhaK-1ozBA"
 
 # The agent's own repository, read-only: its role and the scripts that drive the session (the agent workflow fetches
 # them with this).
@@ -149,3 +151,4 @@ repositories = ["xoa-obradoiro"]
 permissions = { contents = "read" }
 placeholder = "ghs_obradoiro_read_placeholder"
 branches = ["main"]
+signature = "acaixa-sig-v1:XMhArMbiIz-YcehkI22QNPivXud3IPbMmDOwXDbqB0k.CTr-ta2ugU8hjC9mMkjw8HkoBxduQNdvv8xZMOOA82kb7f_Fze4gvu2G34hRjmxLK50MSXwjI0pUnWePKNyyBA"
