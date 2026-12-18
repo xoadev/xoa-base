@@ -124,8 +124,8 @@ prefix = "Bearer "
 placeholder = "placeholder"
 branches = ["main"]
 
-# The agent's GitHub in this repository, as the App xoa-obradoiro: code, pull requests and issues, Actions to read,
-# no workflows.
+# The agent's GitHub in this repository, as the App xoa-obradoiro: code, workflows, pull requests and issues, and
+# Actions to read.
 [credentials.github]
 secret = "agents-app"
 kind = "github-app"
@@ -133,7 +133,7 @@ hosts = ["api.github.com", "github.com"]
 app = 6214110
 organization = "xoadev"
 repositories = ["xoa-base"]
-permissions = { actions = "read", contents = "write", issues = "write", pull_requests = "write" }
+permissions = { actions = "read", contents = "write", issues = "write", pull_requests = "write", workflows = "write" }
 placeholder = "ghs_agent_placeholder"
 branches = ["main"]
 
