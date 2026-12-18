@@ -2,6 +2,9 @@
 # made the same way: acaixa-lint passes it for xoadev/xoa-base and refuses it for any other repository.
 tools = ["jq"]
 
+[profiles.agent]
+credentials = ["github", "sealed"]
+
 [credentials.github]
 secret = "agents-app"
 kind = "github-app"
