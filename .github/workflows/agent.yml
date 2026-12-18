@@ -27,7 +27,8 @@
 # the project's sealed credential (`.acaixa/runners.toml`): `ghs_agent_placeholder` for GitHub,
 # `ghs_obradoiro_read_placeholder` for reading the agent's repository and `placeholder` for Claude. The profile
 # `runs-on` names says what the job reaches. No `secrets:`: nothing here reads one. Whoever can push to the agent's
-# `main` changes every project's agent at once, and it runs with each project's sealed credentials.
+# `main` changes every project's agent at once, and it runs with each project's sealed credentials. A session is kept
+# for the next word only in a private repository.
 name: agent
 
 on:
@@ -139,8 +140,13 @@ jobs:
           ISSUE: ${{ steps.route.outputs.issue }}
         run: python3 "$CONVERSE" session
 
+      # Only in a private repository: a public one's artifacts can be downloaded by any GitHub account, and written by
+      # a fork's pull request run, which the next session would restore. There, each assignment starts from the issue
+      # and its pull requests. A repository the event does not say is private is treated as public.
       - name: Keep the paused session for the next word
-        if: always() && steps.route.outputs.issue != ''
+        if: >-
+          always() && steps.route.outputs.issue != '' &&
+          github.event.repository.private == true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: agent-session-${{ steps.route.outputs.issue }}
