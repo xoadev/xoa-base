@@ -63,7 +63,8 @@ else
 	@$(MAKE) --no-print-directory acaixa-lint ACAIXA_RUNNERS=test/acaixa/runners.toml ACAIXA_REPOSITORY=xoadev/xoa-base
 	@for case in "runners.toml:xoadev/other:does not hold" "rejected/changed.toml:xoadev/xoa-base:does not hold" \
 	  "rejected/unsigned.toml:xoadev/xoa-base:lack a \`signature\`" "rejected/unknown.toml:xoadev/xoa-base:unknown field" \
-	  "rejected/sealed.toml:xoadev/xoa-base:a secret sealed by"; do \
+	  "rejected/sealed.toml:xoadev/xoa-base:a secret sealed by" \
+	  "rejected/sealed-first.toml:xoadev/xoa-base:does not hold"; do \
 	  IFS=: read -r file repository reason <<< "$$case"; \
 	  if out=$$($(MAKE) --no-print-directory acaixa-lint ACAIXA_RUNNERS="test/acaixa/$$file" \
 	    ACAIXA_REPOSITORY="$$repository" 2>&1); then echo "acaixa: $$file for $$repository passed" >&2; exit 1; fi; \

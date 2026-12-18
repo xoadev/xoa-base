@@ -62,13 +62,14 @@ jobs:
           deno-version: v2.9.7
 
       # acaixa, which acaixa-lint runs, is the job's own on acaixa's runners and private: GitHub's skip its checks, and
-      # so refuse a change to the runners file, which only acaixa's runners can check.
+      # so refuse a change to the runners file, which only acaixa's runners can check: the branch's own, since it left
+      # its base.
       - if: env.GITHUB_RUNNER == 'true'
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}
+          BASE: ${{ github.base_ref || github.event.repository.default_branch }}
         run: |
-          git fetch --quiet --depth=1 origin "$BASE"
-          if ! git diff --quiet FETCH_HEAD HEAD -- .acaixa/runners.toml; then
+          git fetch --quiet --unshallow origin "$BASE"
+          if ! git diff --quiet "$(git merge-base FETCH_HEAD HEAD)" HEAD -- .acaixa/runners.toml; then
             echo "::error file=.acaixa/runners.toml::changed, and only acaixa's runners can check it (make acaixa-lint)"
             exit 1
           fi
