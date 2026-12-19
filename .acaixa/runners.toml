@@ -126,10 +126,9 @@ hosts = ["api.github.com", "github.com"]
 app = 6214110
 organization = "xoadev"
 repositories = ["xoa-base"]
-permissions = { actions = "read", contents = "write", issues = "write", pull_requests = "write", workflows = "write" }
+permissions = { actions = "read", contents = "write", issues = "write", pull_requests = "write", workflows = "write", checks = "read", statuses = "read" }
 placeholder = "ghs_agent_placeholder"
 branches = ["main"]
-signature = "acaixa-sig-v1:XMhArMbiIz-YcehkI22QNPivXud3IPbMmDOwXDbqB0k.Yt94lTEaWHSoX2YH0CophiMulmYMI_Y-RvSYvIwPmfl5zfppQfD8D42fGi3PHBBLJZXNuQA5MHg7XhaK-1ozBA"
 
 # agent.yml fetches the agent's role and scripts from xoa-obradoiro with this.
 [credentials.obradoiro]
