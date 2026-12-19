@@ -52,14 +52,13 @@ infra-test: ## plan_destroys.py's doctests, a destroying plan stopping infra-app
 infra-summary-test: ## The plan in the run's summary on check and apply, a sensitive value masked, an empty plan said so
 	$(INFRA_REQUIRE_TOFU)
 	@tmp=$$(mktemp -d) && trap 'rm -rf "$$tmp"' EXIT && cp -r test/infra "$$tmp/infra" && \
-	export GITHUB_STEP_SUMMARY="$$tmp/summary" && \
-	{ ! $(MAKE) --no-print-directory infra-check INFRA="$$tmp/infra" > /dev/null; } && \
-	$(MAKE) --no-print-directory infra-apply INFRA="$$tmp/infra" > /dev/null && \
-	$(MAKE) --no-print-directory infra-check INFRA="$$tmp/infra" > /dev/null && \
-	grep -q 'OpenTofu plan: check' "$$tmp/summary" && grep -q 'OpenTofu plan: apply' "$$tmp/summary" && \
-	grep -q 'will be created' "$$tmp/summary" && grep -q 'No changes' "$$tmp/summary" && \
-	grep -q '(sensitive value)' "$$tmp/summary" && ! grep -q 'hunter2' "$$tmp/summary" || \
-	{ echo "infra-summary: the summary is not what it should be" >&2; cat "$$tmp/summary" >&2; exit 1; }
+	run() { GITHUB_STEP_SUMMARY="$$tmp/$$1" $(MAKE) --no-print-directory "infra-$$2" INFRA="$$tmp/infra" > /dev/null 2>&1; } && \
+	{ ! run changes check; } && grep -q 'OpenTofu plan: check' "$$tmp/changes" && grep -q 'will be created' "$$tmp/changes" && \
+	grep -q '(sensitive value)' "$$tmp/changes" && ! grep -q 'hunter2' "$$tmp/changes" && \
+	run applied apply && grep -q 'OpenTofu plan: apply' "$$tmp/applied" && \
+	run empty check && grep -q 'No changes' "$$tmp/empty" && \
+	: > "$$tmp/infra/main.tf" && { ! run destroys apply; } && grep -q 'will be destroyed' "$$tmp/destroys" || \
+	{ echo "infra-summary: a summary is not what it should be" >&2; tail -n +1 "$$tmp"/changes "$$tmp"/applied "$$tmp"/empty "$$tmp"/destroys >&2; exit 1; }
 	@echo "infra-summary: OK"
 
 require-test: ## xoa-require says which tool is missing or too old, and how to get it
