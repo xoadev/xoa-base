@@ -129,6 +129,7 @@ repositories = ["xoa-base"]
 permissions = { actions = "read", checks = "read", contents = "write", issues = "write", pull_requests = "write", statuses = "read", workflows = "write" }
 placeholder = "ghs_agent_placeholder"
 branches = ["main"]
+signature = "acaixa-sig-v1:XMhArMbiIz-YcehkI22QNPivXud3IPbMmDOwXDbqB0k.jwK1YOx2e9FNN9embfO2g4mJfprsBwmbEIORbrFqCh_lfYvrSqs4qV12YEA5rdPp9myVE-AEQtCXd73cNrY5CA"
 
 # agent.yml fetches the agent's role and scripts from xoa-obradoiro with this.
 [credentials.obradoiro]
