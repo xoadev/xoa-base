@@ -24,8 +24,8 @@
 #
 # Every run lints the configuration and checks its provider lock, without credentials: a missing or stale lock fails,
 # and the right one is the run's `terraform-lock` artifact. `apply` and `check` then take the cloud's identity and run
-# the project's `make infra-apply` or `make infra-check`, from infra/infra.mk; the cloud's provider is the only part of
-# this workflow that is not OpenTofu's, one input per provider.
+# the project's `make infra-apply` or `make infra-check`, from infra/infra.mk, which leave the plan in the run's
+# summary; the cloud's provider is the only part of this workflow that is not OpenTofu's, one input per provider.
 name: infra
 
 on:

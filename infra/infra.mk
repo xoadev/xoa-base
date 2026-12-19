@@ -20,6 +20,11 @@ INFRA_TOFU_VERSION = $(shell sed -n 's/^ *required_version *= *"[^0-9"]*\([0-9][
 INFRA_TF_VARS = eval "$$(python3 -c 'import json, os, shlex; [print("export", shlex.quote(f"TF_VAR_{name}={value}")) \
   for name, value in json.loads(os.environ["INFRA_VARIABLES"]).items()]')"
 
+# The plan in file $(2), as text, in the run's summary (GITHUB_STEP_SUMMARY, when there is one); a sensitive value prints
+# as `(sensitive value)` there, as in the log. A side output: when it fails the operation goes on.
+infra-summary = { $(INFRA_TOFU) show -no-color $(2) | python3 $(INFRA_HOME)plan_summary.py "OpenTofu plan: $(1)"; } || \
+  echo "::warning::the plan could not be written to the run's summary" >&2
+
 # OpenTofu and Python come with the machine (lint/require.mk). On CI, OpenTofu is the runner's, from acaixa's catalog,
 # or on GitHub's runners the newest release of versions.tf's first version, which infra.yml installs; `tofu init`
 # refuses one that required_version does not take.
@@ -44,13 +49,16 @@ infra-check: ## Fails unless what is deployed is what the infrastructure declare
 	$(INFRA_REQUIRE_TOFU)
 	$(INFRA_REQUIRE_PYTHON)
 	@$(INFRA_TOFU) init -input=false -lockfile=readonly > /dev/null
-	@$(INFRA_TF_VARS) && $(INFRA_TOFU) plan -input=false -lock=false -detailed-exitcode
+	@$(INFRA_TF_VARS) && plan=$$(mktemp) && trap 'rm -f "$$plan"' EXIT && code=0 && { \
+	  $(INFRA_TOFU) plan -input=false -lock=false -detailed-exitcode -out="$$plan" || code=$$?; \
+	  if [ $$code != 1 ]; then $(call infra-summary,check,"$$plan"); fi; exit $$code; }
 
 infra-apply: ## Apply the infrastructure; a plan that destroys or replaces anything stops unless ALLOW_DESTROY=1
 	$(INFRA_REQUIRE_TOFU)
 	$(INFRA_REQUIRE_PYTHON)
 	@$(INFRA_TOFU) init -input=false -lockfile=readonly > /dev/null
 	@$(INFRA_TF_VARS) && $(INFRA_TOFU) plan -input=false -out=tfplan
+	@$(call infra-summary,apply,tfplan)
 	@$(INFRA_TOFU) show -json tfplan | python3 $(INFRA_HOME)plan_destroys.py || test "$(ALLOW_DESTROY)" = 1 || \
 	{ echo "the plan destroys or replaces the above: a person reads it and runs make infra-apply ALLOW_DESTROY=1" >&2; exit 1; }
 	@$(INFRA_TOFU) apply -input=false tfplan

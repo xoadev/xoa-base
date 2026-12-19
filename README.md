@@ -94,13 +94,15 @@ targets, included like the others: how, and the format of the site's prose it re
 
 **`infra/`**: a project whose cloud is declared in OpenTofu includes `infra/infra.mk` and calls
 `.github/workflows/infra.yml` from its own workflow, as that file's first lines show: every change
-is linted and its provider lock checked without credentials, `apply` runs on demand and `check` on
-a schedule, and a plan that destroys or replaces anything stops for a person
+is linted and its provider lock checked without credentials, `apply` runs on demand and `check` on a
+schedule, and a plan that destroys or replaces anything stops for a person
 (`make infra-apply ALLOW_DESTROY=1`). Its configuration's `versions.tf` takes OpenTofu with a
 constraint, `required_version = "~> X.Y"`, the one place it is written: acaixa's runners bring the
 catalog's OpenTofu, which moves to each new release, and GitHub's install the newest release of the
-constraint's first version (1.13.x for `~> 1.13`). Only taking the cloud's identity is particular
-to a provider: one input per provider, Google Cloud's today.
+constraint's first version (1.13.x for `~> 1.13`). Only taking the cloud's identity is particular to
+a provider: one input per provider, Google Cloud's today. `apply` and `check` leave the plan in the
+run's summary, in a code block cut at GitHub's limit, with sensitive values masked as OpenTofu
+prints them.
 
 **Releases**: `release-draft.yml`, on every push to `main`, rewrites the draft of the next version
 that convco reads in the Conventional Commits, and `release.yml`, from a `workflow_dispatch`,
@@ -131,8 +133,8 @@ the agent's `main` changes every project's agent at once. Its first lines are th
 ## Development
 
 `make help` lists the targets and what each checks; CI runs `make check` across its jobs, plus
-`fetch-test` and `image-test`. Beyond Deno, `make image-test` needs Docker with buildx and QEMU, and
-`make fetch-test` needs this commit on GitHub (`XOA_BASE_TEST=<sha>` for another). `acaixa-lint`
-and `acaixa-test` need acaixa, which only acaixa's runners have: elsewhere
-`make check ACAIXA_RUNNERS=` skips both, as CI does on GitHub's runners, where a change to
-`.acaixa/runners.toml` fails instead.
+`fetch-test` and `image-test`. Beyond Deno, `make infra-summary-test` needs OpenTofu,
+`make image-test` needs Docker with buildx and QEMU, and `make fetch-test` needs this commit on
+GitHub (`XOA_BASE_TEST=<sha>` for another). `acaixa-lint` and `acaixa-test` need acaixa, which only
+acaixa's runners have: elsewhere `make check ACAIXA_RUNNERS=` skips both, as CI does on GitHub's
+runners, where a change to `.acaixa/runners.toml` fails instead.
