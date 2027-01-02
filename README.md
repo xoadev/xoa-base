@@ -114,10 +114,11 @@ looks at npm, crates.io, Pub, Maven and PyPI, by each component's purl. With npm
 over 200 MB, it takes some minutes.
 
 It also fails when it cannot check, and says why: a database missing or damaged, an SBOM with no
-package it can look at, or one with packages of an ecosystem that may have advisories and is not
-supported yet (Debian, Alpine, Go…), which is added to `check.py`, with its tests, when a project
-needs it. In every run osv-scanner must find a known vulnerability of each ecosystem, and show that
-it reads every advisory on the project's packages, before anything it says is taken.
+package it can look at, a purl or a version it does not understand, or packages of an ecosystem that
+may have advisories and is not supported yet (Debian, Alpine, Go…), which is added to `check.py`,
+with its tests, when a project needs it. In every run osv-scanner must find a known vulnerability of
+each ecosystem, and show that it reads every advisory on the project's packages, before anything it
+says is taken.
 
 - **Before a release**, in the target that builds it, once its SBOM is made. `release.yml`'s build
   installs no tool: where its runner does not bring osv-scanner, as GitHub's do not, a job of the
@@ -171,9 +172,10 @@ it reads every advisory on the project's packages, before anything it says is ta
 
 - **What it does not see** is what the SBOM does not list: a library compiled into a binary, code
   copied into the repository, the base image when the SBOM is only of the project's dependencies.
-  Nor what the SBOM marks as not shipped (`scope: excluded`). What has no advisories
-  (`pkg:generic`, `pkg:github`, an image), no purl or no version is not looked at either, and is
-  counted and said.
+  Nor what the SBOM marks as not shipped (`scope: excluded`). What is in no
+  ecosystem of OSV's (`pkg:generic`, an image), what has no purl or no version, and `pkg:github`,
+  where OSV has advisories of some actions, are not looked at either: they are counted and said. And
+  an advisory that does not say which versions it affects matches none: it is said too.
 
 - **The network** it needs is `osv-vulnerabilities.storage.googleapis.com`, where the databases are.
   Never open `api.osv.dev` nor `api.deps.dev` to the job: they are the services that are sent the

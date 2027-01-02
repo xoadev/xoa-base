@@ -14,7 +14,8 @@ An exception is an [[IgnoredVulns]] of osv-scanner.toml, with the `id` of the vu
 osv-scanner is given none.
 
 It looks at the ecosystems of ECOSYSTEMS. What is of another one that may have advisories stops the check, rather than
-pass unseen; what has none (NO_ADVISORIES), or has no purl or no version, is counted and said. osv-scanner drops in
+pass unseen, and so do a purl or a version that are not understood; what is of NOT_LOOKED_AT, or has no purl or no
+version at all, is counted and said. osv-scanner drops in
 silence what it does not understand, so nothing it says is taken until a known vulnerability of each ecosystem is found
 in the same run, and until it has shown that it reads every advisory on the packages looked at.
 
@@ -37,7 +38,14 @@ from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import quote, unquote
 
-SEMVER = r"\d+\.\d+\.\d+([-+][0-9A-Za-z.+-]*)?"
+# Those that osv-scanner compares: it takes for 0, or for something else, what it cannot read.
+SEMVER = r"v?\d+(\.\d+){0,2}([-+][0-9A-Za-z.+-]*)?"
+PEP_440 = (
+    r"v?(\d+!)?\d+(\.\d+)*([-_.]?(a|b|c|rc|alpha|beta|pre|preview)[-_.]?\d*)?"
+    r"(-\d+|[-_.]?(post|rev|r)[-_.]?\d*)?([-_.]?dev[-_.]?\d*)?(\+[a-z0-9]+([-_.][a-z0-9]+)*)?"
+)
+# Any text has its place in Maven's order, but for the names that stand for another version.
+MAVEN = r"(?!(latest|release|unspecified)$)[\w.+-]+"
 
 
 class Ecosystem(NamedTuple):
@@ -56,17 +64,16 @@ ECOSYSTEMS = {
     ),
     "maven": Ecosystem(
         "Maven",
-        r"[\w.+-]*\d[\w.+-]*",
+        MAVEN,
         "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1",
         "GHSA-jfh8-c2jp-5v3q",
     ),
     "npm": Ecosystem("npm", SEMVER, "pkg:npm/lodash@4.17.15", "GHSA-35jh-r3h4-6jhm"),
     "pub": Ecosystem("Pub", SEMVER, "pkg:pub/http@0.13.2", "GHSA-4rgh-jx4f-qfcq"),
-    "pypi": Ecosystem(
-        "PyPI", r"v?\d[\w.+!-]*", "pkg:pypi/pyyaml@5.3", "GHSA-8q59-q68h-6hv4"
-    ),
+    "pypi": Ecosystem("PyPI", PEP_440, "pkg:pypi/pyyaml@5.3", "GHSA-8q59-q68h-6hv4"),
 }
-NO_ADVISORIES = {"docker", "generic", "github", "oci"}
+# What is in no ecosystem of OSV's, and GitHub's repositories, where it has advisories of some actions.
+NOT_LOOKED_AT = {"docker", "generic", "github", "oci"}
 GITHUB_LABELS = ["LOW", "MODERATE", "HIGH", "CRITICAL"]
 RUSTSEC_CATEGORIES = {"unmaintained", "unsound", "notice"}
 
@@ -112,7 +119,7 @@ class Package(NamedTuple):
     @property
     def key(self):
         """What tells it from another in osv-scanner's answer."""
-        return self.ecosystem, folded(self.full_name), self.version
+        return self.type, folded(self.type, self.full_name), self.version
 
     @property
     def component(self):
@@ -129,36 +136,37 @@ class Package(NamedTuple):
         }
 
 
-def folded(name):
-    """The [name] of a package whatever its case and separators, which PyPI takes as the same."""
-    return re.sub(r"[-_.]+", "-", name).lower()
+def folded(kind, name):
+    """The [name] of a package, of that [kind] of purl, as its registry tells it from the others.
+
+    >>> folded("npm", "A_b.c"), folded("cargo", "A_b"), folded("pypi", "A_b.c")
+    ('A_b.c', 'a-b', 'a-b-c')
+    """
+    if kind == "pypi":
+        return re.sub(r"[-_.]+", "-", name).lower()
+    return name.lower().replace("_", "-") if kind == "cargo" else name
 
 
 def split_purl(purl):
-    """The type, namespace, name and version of [purl], or None when it is not one.
+    """The type of [purl] and its namespace, name and version, or None when it is not one.
 
-    >>> split_purl("pkg:npm/%40demo/a@1.0.0%2Bb?x=y#z"), split_purl("pkg:npm/@demo/a")
+    >>> split_purl("pkg:npm/%40demo/a@1.0.0%2Bb?x=y#z"), split_purl("PKG://NPM/@demo/a")
     (('npm', '@demo', 'a', '1.0.0+b'), ('npm', '@demo', 'a', ''))
-    >>> split_purl("npm/a@1"), split_purl("pkg:npm/@1")
-    (None, None)
+    >>> split_purl("pkg:npm/%40demo%2Fa@1.0.0"), split_purl("npm/a@1")
+    (('npm', '@demo', 'a', '1.0.0'), None)
     """
-    # The version's @ is not a scope's, which a / goes before.
     match = re.fullmatch(
-        r"pkg:/*([A-Za-z][A-Za-z0-9.+-]*)/+([^?#]*?)((?<!/)@[^?#]*)?([?#].*)?",
-        purl,
-        re.DOTALL,
+        r"pkg:/*([a-z][a-z0-9.+-]*)/+([^?#]+)([?#].*)?", purl, re.IGNORECASE | re.DOTALL
     )
     if not match:
         return None
-    path, version = match[2].strip("/"), match[3] or ""
-    # Of several, the last one: an unencoded scope's is before the name.
-    if "@" in version[1:]:
-        before, _, version = version.rpartition("@")
-        path, version = path + before, f"@{version}"
+    # The version's @ is the last one, and not a scope's, which goes after a / or first.
+    path, version = re.fullmatch(
+        r"(.*?)(?:(?<=[^/])@([^@]*))?", match[2], re.DOTALL
+    ).groups()
+    path = re.sub("/+", "/", unquote(path)).strip("/")
     namespace, _, name = path.rpartition("/")
-    if not name or name.startswith("@"):
-        return None
-    return match[1].lower(), unquote(namespace), unquote(name), unquote(version[1:])
+    return match[1].lower(), namespace, name, unquote(version or "")
 
 
 def package_of(component):
@@ -166,24 +174,40 @@ def package_of(component):
 
     >>> package_of({"name": "The A", "version": "2", "purl": "pkg:npm/%40demo/a@1.0.0"})
     Package(type='npm', namespace='@demo', name='a', version='1.0.0')
-    >>> package_of({"name": "a", "purl": "pkg:npm/a@latest"}), package_of({"name": "a", "purl": "pkg:npm/b/a@1.0.0"})
-    ('npm without a version', 'with an invalid purl')
+    >>> package_of({"version": "v1.2-rc.1", "purl": "pkg:cargo/a"}).version, package_of({"purl": "pkg:npm/a"})
+    ('1.2.0-rc.1', 'npm without a version')
+    >>> package_of({"purl": "pkg:npm/a@latest"})
+    Traceback (most recent call last):
+    check.CannotCheck: pkg:npm/a@latest: its version is not understood: latest
     """
-    if not component.get("purl"):
+    purl = component.get("purl")
+    if not purl:
         return "without a purl"
-    parts = split_purl(component["purl"])
+    parts = split_purl(purl)
     if not parts:
-        return "with an invalid purl"
+        raise CannotCheck(f"{purl}: not a purl")
     kind, namespace, name, version = parts
-    if kind not in ECOSYSTEMS:
+    if kind in NOT_LOOKED_AT:
         return f"pkg:{kind}"
+    if kind not in ECOSYSTEMS:
+        raise CannotCheck(
+            f"pkg:{kind}: not supported yet, and may have advisories: {purl}"
+        )
     namespaces = {"npm": r"(@[\w.~-]+)?", "maven": r"[\w.-]+"}
-    if not re.fullmatch(namespaces.get(kind, ""), namespace, re.ASCII):
-        return "with an invalid purl"
-    if not re.fullmatch(r"[\w.~!'()*-]+", name, re.ASCII):
-        return "with an invalid purl"
-    if not re.fullmatch(ECOSYSTEMS[kind].version, version, re.ASCII):
+    if not (
+        re.fullmatch(namespaces.get(kind, ""), namespace, re.ASCII)
+        and re.fullmatch(r"[\w.~!'()*-]+", name, re.ASCII)
+    ):
+        raise CannotCheck(f"{purl}: not the name of a package of {kind}")
+    version = version or component.get("version") or ""
+    if not version:
         return f"{ECOSYSTEMS[kind].name} without a version"
+    if not re.fullmatch(ECOSYSTEMS[kind].version, version, re.ASCII | re.IGNORECASE):
+        raise CannotCheck(f"{purl}: its version is not understood: {version}")
+    if ECOSYSTEMS[kind].version == SEMVER:
+        # Whole, as the lists of versions of some advisories have it.
+        numbers, rest = re.fullmatch(r"v?([\d.]+)(.*)", version, re.IGNORECASE).groups()
+        version = ".".join([*numbers.split("."), "0", "0"][:3]) + rest
     return Package(kind, namespace, name, version)
 
 
@@ -242,8 +266,9 @@ def shipped(components, path):
     for component in components:
         if not isinstance(component, dict):
             raise CannotCheck(f"{path}: a component is not an object")
-        if not isinstance(component.get("purl", ""), str):
-            raise CannotCheck(f"{path}: a component's `purl` is not text")
+        for field in ("purl", "version"):
+            if not isinstance(component.get(field) or "", str):
+                raise CannotCheck(f"{path}: a component's `{field}` is not text")
         if component.get("scope") != "excluded":
             yield component
             yield from shipped(component.get("components", []), path)
@@ -257,9 +282,13 @@ def read_sbom(path):
         raise CannotCheck(f"{path}: {error}") from error
     if not isinstance(sbom, dict) or sbom.get("bomFormat") != "CycloneDX":
         raise CannotCheck(f"{path}: not a CycloneDX SBOM in JSON")
-    packages, others = set(), {}
+    packages, others, wrong = set(), {}, {}
     for component in shipped(sbom.get("components", []), path):
-        package = package_of(component)
+        try:
+            package = package_of(component)
+        except CannotCheck as error:
+            wrong[str(error)] = None
+            continue
         if isinstance(package, Package):
             packages.add(package)
         # A file is not a package, unless it has a purl.
@@ -268,15 +297,8 @@ def read_sbom(path):
                 [component.get("name"), component.get("version")]
             )
             others[which] = package
-    unsupported = {
-        why
-        for why in others.values()
-        if why.startswith("pkg:") and why.removeprefix("pkg:") not in NO_ADVISORIES
-    }
-    if unsupported:
-        raise CannotCheck(
-            f"{path}: {', '.join(sorted(unsupported))}: not supported yet, and may have advisories"
-        )
+    if wrong:
+        raise CannotCheck(f"{path}: {len(wrong)} packages cannot be looked at", wrong)
     if not packages:
         raise CannotCheck(f"{path}: no package that can be looked at")
     return packages, others
@@ -327,8 +349,8 @@ def osv_scanner(sboms, folder, databases, download):
         answer = answers[files.index(Path(result["source"]["path"]))]
         for entry in result["packages"]:
             package = entry["package"]
-            key = package["ecosystem"], folded(package["name"]), package["version"]
-            answer[key] = entry
+            kind = split_purl(package["purl"])[0]
+            answer[kind, folded(kind, package["name"]), package["version"]] = entry
     for packages, answer in zip(sboms, answers, strict=True):
         if lost := sorted(p for p in packages if p.key not in answer):
             names = ", ".join(f"{p.full_name} {p.version}" for p in lost)
@@ -336,8 +358,8 @@ def osv_scanner(sboms, folder, databases, download):
     return answers
 
 
-def read_database(path, names):
-    """The advisories in force, in the database [path], on packages with [names], folded; every one is read."""
+def read_database(path, kind, names):
+    """The advisories in force, in the database [path], on packages of [kind] with [names], folded; every one is read."""
     advisories = []
     try:
         with zipfile.ZipFile(path) as archive:
@@ -347,7 +369,9 @@ def read_database(path, names):
                 if not isinstance(advisory["id"], str):
                     raise TypeError(f"{entry.filename} has no id")
                 affected = advisory.get("affected") or []
-                on = {folded(a.get("package", {}).get("name", "")) for a in affected}
+                on = {
+                    folded(kind, a.get("package", {}).get("name", "")) for a in affected
+                }
                 if on & names and not advisory.get("withdrawn"):
                     advisories.append(advisory)
     except Exception as error:
@@ -391,7 +415,7 @@ def read_by_osv_scanner(advisories, folder):
 
 
 def scan(packages, folder):
-    """osv-scanner's answer on [packages], and the highest CVSS of each advisory that may be in it."""
+    """osv-scanner's answer on [packages], the highest CVSS of each advisory that may be in it and those that say no version."""
     kinds = {package.type for package in packages}
     known = {kind: package_of({"purl": ECOSYSTEMS[kind].known}) for kind in kinds}
     databases = folder / "databases"
@@ -407,18 +431,49 @@ def scan(packages, folder):
     advisories = {}
     for kind in sorted(kinds):
         [path] = databases.glob(f"*/{ECOSYSTEMS[kind].name}/all.zip")
-        names = {folded(p.full_name) for p in packages if p.type == kind}
-        advisories[kind] = read_database(path, names | {folded(known[kind].full_name)})
+        names = {p.key[1] for p in {*packages, known[kind]} if p.type == kind}
+        advisories[kind] = read_database(path, kind, names)
     probes = folder / "probes"
     probes.mkdir()
-    return answer, read_by_osv_scanner(advisories, probes)
+    return (
+        answer,
+        read_by_osv_scanner(advisories, probes),
+        without_versions(advisories, packages),
+    )
+
+
+def affected_by(advisory, package):
+    """What [advisory] says of [package], whichever its version."""
+    for affected in advisory.get("affected") or []:
+        on = affected.get("package", {})
+        if on.get("ecosystem") == package.ecosystem and package.key[1] == folded(
+            package.type, on.get("name", "")
+        ):
+            yield affected
+
+
+def without_versions(advisories, packages):
+    """The [advisories], by type of purl, that are on one of [packages] and do not say which versions: none matches."""
+    return sorted(
+        {
+            (package.ecosystem, package.full_name, advisory["id"])
+            for package in packages
+            for advisory in advisories[package.type]
+            for affected in affected_by(advisory, package)
+            if not affected.get("versions")
+            and not any(
+                r.get("events") and r.get("type") != "GIT"
+                for r in affected.get("ranges") or []
+            )
+        }
+    )
 
 
 def covered(advisories, exceptions):
     """The ids of those of [advisories], all in one group, that [exceptions], ids too, cover.
 
     An exception covers the advisory it names with its aliases, and any other on the same vulnerability; not one that
-    joins it to another, with a second CVE or a second advisory of GitHub's.
+    joins it to another, with a second CVE, a second advisory of GitHub's or one of [advisories] that is not covered.
 
     >>> a = {"id": "GHSA-a", "aliases": ["CVE-1"]}
     >>> b = {"id": "GHSA-b", "aliases": ["CVE-2"]}
@@ -427,24 +482,30 @@ def covered(advisories, exceptions):
     (['GHSA-a'], ['GHSA-a', 'GHSA-b', 'PYSEC-1'])
     >>> sorted(covered([a, {"id": "PYSEC-2", "aliases": ["GHSA-a"]}], {"CVE-1"}))
     ['GHSA-a', 'PYSEC-2']
+    >>> joins = {"id": "PYSEC-9", "aliases": ["CVE-1", "GHSA-b"]}
+    >>> covered([joins, b], {"CVE-1"}), covered([joins, b], {"PYSEC-9"})
+    (set(), {'PYSEC-9'})
     """
 
-    def kind(name):
-        return name.partition("-")[0]
+    def of_kinds(names, like):
+        kinds = {name.partition("-")[0] for name in like}
+        return {name for name in names if name.partition("-")[0] in kinds}
 
-    names, ids = set(exceptions), set()
-    while True:
-        for advisory in advisories:
-            own = {advisory["id"], *advisory.get("aliases", [])}
-            kinds = {kind(name) for name in own & names}
-            others = {name for name in own - names if kind(name) in kinds}
-            is_covered = advisory["id"] in names or (kinds and not others)
-            if is_covered and advisory["id"] not in ids:
-                ids.add(advisory["id"])
-                names |= own
-                break
-        else:
-            return ids
+    own = {a["id"]: {a["id"], *(a.get("aliases") or [])} for a in advisories}
+    excepted = set(exceptions) & set().union(*own.values())
+    names = excepted.union(*(own[i] for i in excepted if i in own))
+    ids = excepted & own.keys()
+    # Each one on what is covered already makes its id known to the next.
+    while more := [
+        i
+        for i in sorted(own.keys() - ids)
+        if own[i] & names and of_kinds(own[i] - {i}, names) <= names
+    ]:
+        ids.add(more[0])
+        names.add(more[0])
+    while joined := {i for i in ids - excepted if (own[i] & own.keys()) - ids}:
+        ids -= joined
+    return ids
 
 
 def severity(advisories, score):
@@ -490,9 +551,7 @@ def fixes(advisories, package):
     versions = {
         event["fixed"]
         for a in advisories
-        for affected in a.get("affected", [])
-        if affected.get("package", {}).get("ecosystem") == package.ecosystem
-        and folded(affected["package"]["name"]) == folded(package.full_name)
+        for affected in affected_by(a, package)
         for versions_range in affected.get("ranges", [])
         if versions_range.get("type") != "GIT"
         for event in versions_range.get("events", [])
@@ -570,7 +629,7 @@ def check(paths, config, report):
         packages |= of_one
         others |= others_of_one
     with tempfile.TemporaryDirectory() as folder:
-        answer, scores = scan(packages, Path(folder).resolve())
+        answer, scores, unusable = scan(packages, Path(folder).resolve())
 
     findings = sorted(
         (
@@ -582,6 +641,11 @@ def check(paths, config, report):
     )
     for finding in findings:
         say_finding(finding, exceptions, in_force)
+    for ecosystem, name, advisory in unusable:
+        say(
+            f"not compared: {ecosystem} {name}: {advisory} does not say which versions it affects: "
+            f"https://osv.dev/vulnerability/{quote(advisory)}"
+        )
     named = {name for f in findings for name in (f["id"], *f["aliases"])}
     for name in sorted(exceptions.keys() - named):
         say(f"the exception {name} is for nothing found: take it out of {config}")

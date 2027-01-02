@@ -69,6 +69,21 @@ DATABASES = {
         ),
         advisory("DEMO-2026-0001", "npm", "scored", severity=[CRITICAL]),
         advisory("MAL-2026-0001", "npm", "unlabelled"),
+        advisory("DEMO-2026-0004", "npm", "dotted.name", severity=[CRITICAL]),
+        # Without what it affects being said.
+        advisory("DEMO-2026-0005", "npm", "vague")
+        | {"affected": [{"package": {"ecosystem": "npm", "name": "vague"}}]},
+        # One that is on the first and names the second, which is of another CVE.
+        advisory(
+            "PYSEC-2026-0009", "npm", "named", ["CVE-2026-0021", "GHSA-nnnn-nnnn-nnnn"]
+        ),
+        advisory(
+            "GHSA-nnnn-nnnn-nnnn",
+            "npm",
+            "named",
+            ["CVE-2026-0022"],
+            **labelled("CRITICAL"),
+        ),
         # One that joins two vulnerabilities.
         advisory(
             "GHSA-aaaa-aaaa-aaaa", "npm", "joined", ["CVE-2026-0011"], **labelled("LOW")
@@ -101,7 +116,14 @@ DATABASES = {
             LOG4J,
             fixed="2.15.0",
             **labelled("CRITICAL"),
-        )
+        ),
+        advisory(
+            "DEMO-2026-0006",
+            "Maven",
+            "demo:train",
+            fixed="Greenwich.RELEASE",
+            severity=[CRITICAL],
+        ),
     ],
     "Pub": [
         advisory(
@@ -248,10 +270,92 @@ CASES = {
         FINDS,
         "fails: npm @demo/high 1.0.0",
     ),
+    "two npm packages whose names only differ in a separator": (
+        {
+            "sboms": [
+                [
+                    component("npm", "dotted.name"),
+                    component("npm", "dotted_name"),
+                    component("npm", "dotted-name"),
+                ]
+            ]
+        },
+        FINDS,
+        "fails: npm dotted.name 1.0.0: DEMO-2026-0004 (CVSS 9.8)",
+    ),
+    "a separator of crates.io": (
+        {"sboms": [[component("cargo", "ho-led"), component("cargo", "Holed")]]},
+        FINDS,
+        "fails: crates.io Holed 1.0.0: RUSTSEC-2026-0002",
+    ),
+    "a purl with its scope's slash encoded": (
+        {"sboms": [[HIGH | {"purl": "pkg:npm/%40demo%2Fhigh@1.0.0"}]]},
+        FINDS,
+        "fails: npm @demo/high 1.0.0",
+    ),
+    "a purl in capitals": (
+        {"sboms": [[HIGH | {"purl": "PKG:NPM/%40demo/high@1.0.0"}]]},
+        FINDS,
+        "fails: npm @demo/high 1.0.0",
+    ),
+    "Debian in capitals": (
+        {"sboms": [[CLEAN, {"name": "x", "purl": "PKG:deb/debian/openssl@3.0.1-1"}]]},
+        CANNOT,
+        "| pkg:deb: not supported yet",
+    ),
+    "not a purl": (
+        {"sboms": [[CLEAN, HIGH | {"purl": "npm/@demo/high@1.0.0"}]]},
+        CANNOT,
+        "| npm/@demo/high@1.0.0: not a purl",
+    ),
+    "a purl with no name of npm's": (
+        {"sboms": [[CLEAN, component("npm", "demo/high")]]},
+        CANNOT,
+        "| pkg:npm/demo/high@1.0.0: not the name of a package of npm",
+    ),
+    "a version with a v": (
+        {"sboms": [[component("npm", "@demo/high", "v1.0.0")]]},
+        FINDS,
+        "fails: npm @demo/high 1.0.0",
+    ),
+    "a short version": (
+        {"sboms": [[component("npm", "@demo/high", "1.0")]]},
+        FINDS,
+        "fails: npm @demo/high 1.0.0",
+    ),
+    "a version in words": (
+        {
+            "sboms": [
+                [{"name": "train", "purl": "pkg:maven/demo/train@Finchley.RELEASE"}]
+            ]
+        },
+        FINDS,
+        "fails: Maven demo:train Finchley.RELEASE: DEMO-2026-0006",
+    ),
+    "a version in its own field": (
+        {"sboms": [[HIGH | {"purl": "pkg:npm/%40demo/high"}]]},
+        FINDS,
+        "fails: npm @demo/high 1.0.0",
+    ),
+    "a version that is not understood": (
+        {"sboms": [[CLEAN, component("npm", "@demo/high", "latest")]]},
+        CANNOT,
+        "its version is not understood: latest",
+    ),
+    "exception of one that names another": (
+        {"sboms": [[component("npm", "named")]], "config": excepted("CVE-2026-0021")},
+        FINDS,
+        "fails: npm named 1.0.0: GHSA-nnnn-nnnn-nnnn (critical)",
+    ),
+    "an advisory that says no version": (
+        {"sboms": [[component("npm", "vague")]]},
+        PASSES,
+        "not compared: npm vague: DEMO-2026-0005 does not say which versions",
+    ),
     "Debian": (
         {"sboms": [[CLEAN, component("deb", "debian/openssl", "3.0.1-1")]]},
         CANNOT,
-        "0.json: pkg:deb: not supported yet",
+        "| pkg:deb: not supported yet",
     ),
     "Alpine and Go": (
         {
@@ -263,7 +367,7 @@ CASES = {
             ]
         },
         CANNOT,
-        "0.json: pkg:apk, pkg:golang: not supported yet",
+        "0.json: 2 packages cannot be looked at",
     ),
     "expired exception": (
         {"sboms": [[HIGH]], "config": excepted("GHSA-high-high-high", "2026-01-01")},
@@ -418,7 +522,7 @@ CASES = {
                     *(CLEAN, MEDIUM, OLD),
                     component("generic", "thing"),
                     component("github", "demo/high"),
-                    component("npm", "high", "latest"),
+                    {"name": "high", "purl": "pkg:npm/high"},
                     {"type": "library", "name": "bare"},
                     {"type": "file", "name": "/bare"},
                 ]
