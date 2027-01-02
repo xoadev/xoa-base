@@ -16,19 +16,20 @@ import sys
 import tempfile
 import threading
 import zipfile
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import ClassVar
 
 HOST = "osv-vulnerabilities.storage.googleapis.com:443"
 CRITICAL = {"type": "CVSS_V3", "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}
 
 
-def advisory(name, ecosystem, package, aliases=(), **more):
-    """An advisory [name] of [package], fixed in 2.0.0; [more] goes in it, but `informational`, in what it affects."""
+def advisory(name, ecosystem, package, aliases=(), fixed="2.0.0", **more):
+    """An advisory [name] of [package], fixed in [fixed]; [more] goes in it, but `informational`, in what it affects."""
+    events = [{"introduced": "0"}, {"fixed": fixed}]
     affected = {
         "package": {"ecosystem": ecosystem, "name": package},
-        "ranges": [
-            {"type": "SEMVER", "events": [{"introduced": "0"}, {"fixed": "2.0.0"}]}
-        ],
+        "ranges": [{"type": "ECOSYSTEM", "events": events}],
     }
     if "informational" in more:
         affected["database_specific"] = {"informational": more.pop("informational")}
@@ -45,8 +46,13 @@ def labelled(label):
     return {"database_specific": {"severity": label}}
 
 
+LOG4J = "org.apache.logging.log4j:log4j-core"
+# The first of each is the real one that check.py must find before it says anything.
 DATABASES = {
     "npm": [
+        advisory(
+            "GHSA-35jh-r3h4-6jhm", "npm", "lodash", fixed="4.17.21", **labelled("HIGH")
+        ),
         advisory(
             "GHSA-high-high-high",
             "npm",
@@ -63,10 +69,53 @@ DATABASES = {
         ),
         advisory("DEMO-2026-0001", "npm", "scored", severity=[CRITICAL]),
         advisory("MAL-2026-0001", "npm", "unlabelled"),
+        # One that joins two vulnerabilities.
+        advisory(
+            "GHSA-aaaa-aaaa-aaaa", "npm", "joined", ["CVE-2026-0011"], **labelled("LOW")
+        ),
+        advisory(
+            "GHSA-bbbb-bbbb-bbbb",
+            "npm",
+            "joined",
+            ["CVE-2026-0012"],
+            **labelled("CRITICAL"),
+        ),
+        advisory("DEMO-2026-0002", "npm", "joined", ["CVE-2026-0011", "CVE-2026-0012"]),
+        advisory(
+            "DEMO-2026-0003",
+            "npm",
+            "forged",
+            fixed="2.0.0\n::error::forged",
+            severity=[CRITICAL],
+        ),
     ],
     "crates.io": [
+        advisory("RUSTSEC-2020-0071", "crates.io", "time", fixed="0.2.23"),
         advisory("RUSTSEC-2026-0001", "crates.io", "old", informational="unmaintained"),
         advisory("RUSTSEC-2026-0002", "crates.io", "holed"),
+    ],
+    "Maven": [
+        advisory(
+            "GHSA-jfh8-c2jp-5v3q",
+            "Maven",
+            LOG4J,
+            fixed="2.15.0",
+            **labelled("CRITICAL"),
+        )
+    ],
+    "Pub": [
+        advisory(
+            "GHSA-4rgh-jx4f-qfcq", "Pub", "http", fixed="0.13.3", **labelled("MODERATE")
+        )
+    ],
+    "PyPI": [
+        advisory(
+            "GHSA-8q59-q68h-6hv4",
+            "PyPI",
+            "pyyaml",
+            fixed="5.4",
+            **labelled("CRITICAL"),
+        )
     ],
 }
 
@@ -85,6 +134,8 @@ HIGH = component("npm", "@demo/high")
 MEDIUM = component("npm", "medium")
 OLD = component("cargo", "old")
 CLEAN = component("npm", "clean")
+JOINED = component("npm", "joined")
+TODAY = datetime.now(UTC).date()
 
 
 def exception(**fields):
@@ -95,136 +146,297 @@ def exception(**fields):
     return "\n".join(["[[IgnoredVulns]]", *lines, ""])
 
 
-# What each case is given, whether it passes, and what it must say.
+def excepted(name, until="2999-01-01"):
+    return exception(id=name, reason="not called", effectiveUntil=until)
+
+
+def archive(*entries):
+    """A database with [entries], an advisory or the text of one."""
+    content = io.BytesIO()
+    with zipfile.ZipFile(content, "w") as made:
+        for number, entry in enumerate(entries):
+            text = entry if isinstance(entry, str) else json.dumps(entry)
+            made.writestr(f"{number}.json", text)
+    return content.getvalue()
+
+
+def npm(content):
+    return {"databases": {"npm": content}}
+
+
+# A byte of the first advisory, stored as it is, changed.
+DAMAGED = archive(*DATABASES["npm"]).replace(b"GHSA-35jh", b"GHSA-35jj", 1)
+# As if OSV's format had grown: osv-scanner drops an advisory with a field it does not know.
+NEWER = archive(DATABASES["npm"][0], DATABASES["npm"][1] | {"new_field": 1})
+
+PASSES, FINDS, CANNOT = "passes", "finds", "cannot check"
+
+# What each case is given, how it ends and what it must say.
 CASES = {
-    "high": {
-        "sboms": [[HIGH]],
-        "passes": False,
-        "says": "GHSA-high-high-high (high), fixed in 2.0.0: https://osv.dev/",
-    },
-    "high by its CVSS": {
-        "sboms": [[component("npm", "scored")]],
-        "passes": False,
-        "says": "DEMO-2026-0001 (CVSS 9.8)",
-    },
-    "no severity": {
-        "sboms": [[component("npm", "unlabelled")]],
-        "passes": False,
-        "says": "MAL-2026-0001 (no severity)",
-    },
-    "no severity nor category in RustSec": {
-        "sboms": [[component("cargo", "holed")]],
-        "passes": False,
-        "says": "fails: crates.io holed 1.0.0: RUSTSEC-2026-0002",
-    },
-    "high in the second SBOM": {
-        "sboms": [[CLEAN], [HIGH]],
-        "passes": False,
-        "says": "fails: npm @demo/high 1.0.0",
-    },
-    "high nested in another": {
-        "sboms": [[CLEAN | {"components": [HIGH]}]],
-        "passes": False,
-        "says": "fails: npm @demo/high 1.0.0",
-    },
-    "high under a title": {
-        "sboms": [[HIGH | {"name": "The High One"}]],
-        "passes": False,
-        "says": "fails: npm @demo/high 1.0.0",
-    },
-    "expired exception": {
-        "sboms": [[HIGH]],
-        "config": exception(
-            id="GHSA-high-high-high", reason="not called", effectiveUntil="2026-01-01"
-        ),
-        "passes": False,
-        "says": "exception GHSA-high-high-high, expired on 2026-01-01: not called",
-    },
-    "exception without a reason": {
-        "sboms": [[CLEAN]],
-        "config": exception(id="GHSA-high-high-high", effectiveUntil="2999-01-01"),
-        "passes": False,
-        "says": "the exception GHSA-high-high-high has no `reason`",
-    },
-    "exception without a date": {
-        "sboms": [[CLEAN]],
-        "config": exception(id="GHSA-high-high-high", reason="not called"),
-        "passes": False,
-        "says": "the exception GHSA-high-high-high has no date in `effectiveUntil`",
-    },
-    "a whole package ignored": {
-        "sboms": [[HIGH]],
-        "config": '[[PackageOverrides]]\nname = "@demo/high"\nignore = true\n',
-        "passes": False,
-        "says": "PackageOverrides ignores a whole package",
-    },
-    "no database": {
-        "sboms": [[HIGH]],
-        "databases": [],
-        "passes": False,
-        "says": "no database for npm",
-    },
-    "one database of two missing": {
-        "sboms": [[HIGH, OLD]],
-        "databases": ["npm"],
-        "passes": False,
-        "says": "no database for crates.io",
-    },
-    "no package that can be looked at": {
-        "sboms": [[component("generic", "thing"), {"type": "library", "name": "bare"}]],
-        "passes": False,
-        "says": "0.json: no package that can be looked at",
-    },
-    "one SBOM of two with no package": {
-        "sboms": [[CLEAN], []],
-        "passes": False,
-        "says": "1.json: no package that can be looked at",
-    },
-    "no SBOM": {"sboms": [], "passes": False, "says": "no SBOM"},
-    "high in an excluded component": {
-        "sboms": [[HIGH | {"scope": "excluded"}, CLEAN]],
-        "passes": True,
-        "says": "looked at: 1 npm\nvulnerabilities: OK",
-    },
-    "unmaintained": {
-        "sboms": [[OLD]],
-        "passes": True,
-        "says": "said: crates.io old 1.0.0: RUSTSEC-2026-0001 (unmaintained)",
-    },
-    # GitHub's label counts before the CVSS.
-    "medium": {
-        "sboms": [[MEDIUM]],
-        "passes": True,
-        "says": "said: npm medium 1.0.0: GHSA-medi-medi-medi (medium)",
-    },
-    "exception by an alias": {
-        "sboms": [[HIGH]],
-        "config": exception(
-            id="CVE-2026-0001", reason="not called", effectiveUntil="2999-01-01"
-        ),
-        "passes": True,
-        "says": "exception CVE-2026-0001, until 2999-01-01: not called",
-    },
-    "what was looked at": {
-        "sboms": [
-            [
-                CLEAN,
-                MEDIUM,
-                OLD,
-                component("generic", "thing"),
-                {"type": "library", "name": "bare"},
+    "high": (
+        {"sboms": [[HIGH]]},
+        FINDS,
+        "GHSA-high-high-high (high), fixed in 2.0.0: https://osv.dev/",
+    ),
+    "high by its CVSS": (
+        {"sboms": [[component("npm", "scored")]]},
+        FINDS,
+        "DEMO-2026-0001 (CVSS 9.8)",
+    ),
+    "no severity": (
+        {"sboms": [[component("npm", "unlabelled")]]},
+        FINDS,
+        "MAL-2026-0001 (no severity)",
+    ),
+    "no severity nor category in RustSec": (
+        {"sboms": [[component("cargo", "holed")]]},
+        FINDS,
+        "fails: crates.io holed 1.0.0: RUSTSEC-2026-0002",
+    ),
+    "Maven": (
+        {
+            "sboms": [
+                [
+                    {
+                        "group": "org.apache.logging.log4j",
+                        "name": "log4j-core",
+                        "purl": "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.0?type=jar",
+                    }
+                ]
             ]
-        ],
-        "passes": True,
-        "says": "looked at: 1 crates.io, 2 npm\ncould not be looked at: 1 pkg:generic, 1 without a purl",
-    },
+        },
+        FINDS,
+        f"fails: Maven {LOG4J} 2.14.0: GHSA-jfh8-c2jp-5v3q (critical)",
+    ),
+    "PyPI": (
+        {"sboms": [[component("pypi", "PyYAML", "5.1")]]},
+        FINDS,
+        "fails: PyPI PyYAML 5.1: GHSA-8q59-q68h-6hv4 (critical)",
+    ),
+    "Pub": (
+        {"sboms": [[component("pub", "http", "0.13.0")]]},
+        PASSES,
+        "said: Pub http 0.13.0: GHSA-4rgh-jx4f-qfcq (medium)",
+    ),
+    "high in the second SBOM": (
+        {"sboms": [[CLEAN], [HIGH]]},
+        FINDS,
+        "fails: npm @demo/high 1.0.0",
+    ),
+    "high nested in another": (
+        {"sboms": [[CLEAN | {"components": [HIGH]}]]},
+        FINDS,
+        "fails: npm @demo/high 1.0.0",
+    ),
+    "high under a title": (
+        {"sboms": [[HIGH | {"name": "The High One"}]]},
+        FINDS,
+        "fails: npm @demo/high 1.0.0",
+    ),
+    "high in a group and with a short name": (
+        {"sboms": [[HIGH | {"group": "@demo", "name": "high"}]]},
+        FINDS,
+        "fails: npm @demo/high 1.0.0",
+    ),
+    "high under its name in another case": (
+        {"sboms": [[component("npm", "scored") | {"name": "Scored"}]]},
+        FINDS,
+        "fails: npm scored 1.0.0",
+    ),
+    "high in a file with a purl": (
+        {"sboms": [[HIGH | {"type": "file"}]]},
+        FINDS,
+        "fails: npm @demo/high 1.0.0",
+    ),
+    "Debian": (
+        {"sboms": [[CLEAN, component("deb", "debian/openssl", "3.0.1-1")]]},
+        CANNOT,
+        "0.json: pkg:deb: not supported yet",
+    ),
+    "Alpine and Go": (
+        {
+            "sboms": [
+                [
+                    component("apk", "alpine/libssl3"),
+                    component("golang", "example.com/demo"),
+                ]
+            ]
+        },
+        CANNOT,
+        "0.json: pkg:apk, pkg:golang: not supported yet",
+    ),
+    "expired exception": (
+        {"sboms": [[HIGH]], "config": excepted("GHSA-high-high-high", "2026-01-01")},
+        FINDS,
+        "exception GHSA-high-high-high, expired after 2026-01-01: not called",
+    ),
+    "exception of yesterday": (
+        {
+            "sboms": [[HIGH]],
+            "config": excepted("GHSA-high-high-high", TODAY - timedelta(days=1)),
+        },
+        FINDS,
+        "fails: npm @demo/high",
+    ),
+    "exception without a reason": (
+        {
+            "sboms": [[CLEAN]],
+            "config": exception(id="GHSA-high-high-high", effectiveUntil="2999-01-01"),
+        },
+        CANNOT,
+        "the exception GHSA-high-high-high has no `reason`",
+    ),
+    "exception without a date": (
+        {
+            "sboms": [[CLEAN]],
+            "config": exception(id="GHSA-high-high-high", reason="not called"),
+        },
+        CANNOT,
+        "the exception GHSA-high-high-high has no date in `effectiveUntil`",
+    ),
+    "exception of one of two joined": (
+        {"sboms": [[JOINED]], "config": excepted("CVE-2026-0011")},
+        FINDS,
+        "fails: npm joined 1.0.0: GHSA-bbbb-bbbb-bbbb (critical)",
+    ),
+    "a whole package ignored": (
+        {
+            "sboms": [[HIGH]],
+            "config": '[[PackageOverrides]]\nname = "@demo/high"\nignore = true\n',
+        },
+        CANNOT,
+        "PackageOverrides ignores a whole package",
+    ),
+    "exceptions of another shape": (
+        {"sboms": [[HIGH]], "config": 'IgnoredVulns = ["GHSA-high-high-high"]\n'},
+        CANNOT,
+        "IgnoredVulns is not a list of tables",
+    ),
+    "no database": (
+        {"sboms": [[HIGH]], "databases": {}},
+        CANNOT,
+        "no database for npm",
+    ),
+    "one database of two missing": (
+        {"sboms": [[HIGH, OLD]], "databases": {"npm": archive(*DATABASES["npm"])}},
+        CANNOT,
+        "no database for crates.io",
+    ),
+    "empty database": (
+        {"sboms": [[HIGH]], **npm(archive())},
+        CANNOT,
+        "osv-scanner does not find GHSA-35jh-r3h4-6jhm",
+    ),
+    "damaged database": ({"sboms": [[CLEAN]], **npm(DAMAGED)}, CANNOT, "not checked"),
+    "an advisory of the database that is not JSON": (
+        {"sboms": [[HIGH]], **npm(archive(DATABASES["npm"][0], "{"))},
+        CANNOT,
+        "the database for npm is damaged",
+    ),
+    "an advisory that osv-scanner does not understand": (
+        {"sboms": [[HIGH]], **npm(NEWER)},
+        CANNOT,
+        "osv-scanner does not understand GHSA-high-high-high",
+    ),
+    "a known advisory that is not found": (
+        {"sboms": [[CLEAN]], **npm(archive(*DATABASES["npm"][1:]))},
+        CANNOT,
+        "osv-scanner does not find GHSA-35jh-r3h4-6jhm in pkg:npm/lodash@4.17.15",
+    ),
+    "no package that can be looked at": (
+        {"sboms": [[component("generic", "thing"), {"type": "library", "name": "x"}]]},
+        CANNOT,
+        "0.json: no package that can be looked at",
+    ),
+    "one SBOM of two with no package": (
+        {"sboms": [[CLEAN], []]},
+        CANNOT,
+        "1.json: no package that can be looked at",
+    ),
+    "components of another shape": (
+        {"sboms": [{"npm": "1.0.0"}]},
+        CANNOT,
+        "0.json: `components` is not a list",
+    ),
+    "a component of another shape": (
+        {"sboms": [["npm"]]},
+        CANNOT,
+        "0.json: a component is not an object",
+    ),
+    "no SBOM": ({"sboms": []}, CANNOT, "no SBOM"),
+    "a line break in an advisory": (
+        {"sboms": [[component("npm", "forged")]]},
+        FINDS,
+        "fixed in 2.0.0\\n::error::forged:",
+    ),
+    "a line break in an exception": (
+        {
+            "sboms": [[CLEAN]],
+            "config": exception(id="x\n::error::forged", reason="not called"),
+        },
+        CANNOT,
+        "the exception x\\n::error::forged has no date",
+    ),
+    "high in an excluded component": (
+        {"sboms": [[HIGH | {"scope": "excluded"}, CLEAN]]},
+        PASSES,
+        "looked at: 1 npm\nvulnerabilities: OK",
+    ),
+    "unmaintained": (
+        {"sboms": [[OLD]]},
+        PASSES,
+        "said: crates.io old 1.0.0: RUSTSEC-2026-0001 (unmaintained)",
+    ),
+    # GitHub's label counts before the CVSS.
+    "medium": (
+        {"sboms": [[MEDIUM]]},
+        PASSES,
+        "said: npm medium 1.0.0: GHSA-medi-medi-medi (medium)",
+    ),
+    "exception by an alias": (
+        {"sboms": [[HIGH]], "config": excepted("CVE-2026-0001")},
+        PASSES,
+        "exception CVE-2026-0001, until 2999-01-01: not called",
+    ),
+    "exception of today": (
+        {"sboms": [[HIGH]], "config": excepted("GHSA-high-high-high", TODAY)},
+        PASSES,
+        "excepted: npm @demo/high",
+    ),
+    "exceptions of two joined": (
+        {
+            "sboms": [[JOINED]],
+            "config": excepted("CVE-2026-0011") + excepted("CVE-2026-0012"),
+        },
+        PASSES,
+        "excepted: npm joined 1.0.0: GHSA-aaaa-aaaa-aaaa (critical)",
+    ),
+    "what was looked at": (
+        {
+            "sboms": [
+                [
+                    *(CLEAN, MEDIUM, OLD),
+                    component("generic", "thing"),
+                    component("github", "demo/high"),
+                    component("npm", "high", "latest"),
+                    {"type": "library", "name": "bare"},
+                    {"type": "file", "name": "/bare"},
+                ]
+            ]
+        },
+        PASSES,
+        (
+            "looked at: 1 crates.io, 2 npm\n"
+            "could not be looked at: 1 npm without a version, 1 pkg:generic, 1 pkg:github, 1 without a purl"
+        ),
+    ),
 }
 
 
 class Proxy(http.server.BaseHTTPRequestHandler):
     """A proxy that answers as the databases' host, with those in `served`, and refuses and notes any other."""
 
-    served = ()
+    served: ClassVar = {}
     refused = ()
 
     def __init__(self, tls, *arguments):
@@ -247,21 +459,20 @@ class Proxy(http.server.BaseHTTPRequestHandler):
         name = self.path.strip("/").removesuffix("/all.zip")
         if name not in self.served:
             return self.send_error(404)
-        content = io.BytesIO()
-        with zipfile.ZipFile(content, "w") as archive:
-            for entry in DATABASES[name]:
-                archive.writestr(f"{entry['id']}.json", json.dumps(entry))
+        content = self.served[name]
         self.send_response(200)
-        self.send_header("Content-Length", str(content.tell()))
+        self.send_header("Content-Length", str(len(content)))
         self.end_headers()
-        self.wfile.write(content.getvalue())
+        self.wfile.write(content)
 
     def log_message(self, *_):
         pass
 
 
-def run(folder, environment, sboms, config="", databases=tuple(DATABASES)):
-    """`make vulnerabilities-check` over [sboms] in [folder]: whether it passes, what it says and its report."""
+def run(folder, environment, sboms, config="", databases=None):
+    """`make vulnerabilities-check` over [sboms] in [folder]: how it ends, what it says and its report."""
+    if databases is None:
+        databases = {name: archive(*entries) for name, entries in DATABASES.items()}
     Proxy.served, Proxy.refused = databases, ()
     paths = [folder / f"{number}.json" for number in range(len(sboms))]
     for path, components in zip(paths, sboms):
@@ -296,11 +507,9 @@ def run(folder, environment, sboms, config="", databases=tuple(DATABASES)):
     )
     if Proxy.refused:
         sys.exit(f"vulnerabilities: it asked for {Proxy.refused}")
-    return (
-        done.returncode == 0,
-        done.stdout,
-        report.read_bytes() if report.exists() else None,
-    )
+    left = report.read_bytes() if report.exists() else None
+    ends = PASSES if done.returncode == 0 else FINDS if left else CANNOT
+    return ends, done.stdout, left
 
 
 def main():
@@ -348,17 +557,12 @@ def main():
         }
         environment["SSL_CERT_FILE"] = str(certificate)
 
-        for case, given in CASES.items():
-            passes, says = given.pop("passes"), given.pop("says")
-            passed, said, report = run(folder, environment, **given)
-            if passed != passes or says not in said:
-                sys.exit(
-                    f"vulnerabilities: {case}: {'passed' if passed else 'failed'}, saying:\n{said}"
-                )
-            if (report is None) != ("not checked" in said):
-                sys.exit(
-                    f"vulnerabilities: {case}: a report is left when, and only when, the check was made"
-                )
+        for case, (given, expected, says) in CASES.items():
+            ends, said, _ = run(folder, environment, **given)
+            if ends != expected or says not in said:
+                sys.exit(f"vulnerabilities: {case}: {ends}, saying:\n{said}")
+            if "error of its own" in said or "\n::" in f"\n{said}":
+                sys.exit(f"vulnerabilities: {case}: it must not say:\n{said}")
 
         everything = [
             HIGH,
