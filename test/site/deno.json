@@ -4,7 +4,10 @@
   },
   "imports": {
     "lume/": "https://deno.land/x/lume@v3.2.5/",
-    "xoa-web/": "../../website/"
+    "xoa-web/": "../../website/",
+    // Lume 3.2.5 names markdown-it 14.1.1, which has known vulnerabilities; 14.3.3 fixes them. Out when a Lume that
+    // names 14.3.3 or later comes, and until then it follows what Lume names.
+    "npm:markdown-it@14.1.1": "npm:markdown-it@14.3.3"
   },
   "tasks": {
     "lume": "echo \"import 'lume/cli.ts'\" | deno run -A -",

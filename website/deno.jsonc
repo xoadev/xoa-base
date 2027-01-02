@@ -8,6 +8,9 @@
   // full, and deps_test.ts fails until they say the same versions as here.
   "imports": {
     "lume/": "https://deno.land/x/lume@v3.2.5/",
+    // Lume 3.2.5 names markdown-it 14.1.1, which has known vulnerabilities; 14.3.3 fixes them. Out when a Lume that
+    // names 14.3.3 or later comes, and until then it follows what Lume names.
+    "npm:markdown-it@14.1.1": "npm:markdown-it@14.3.3",
     "@std/http": "jsr:@std/http@1.1.0",
     "@std/jsonc": "jsr:@std/jsonc@1.0.3",
     "@axe-core/playwright": "npm:@axe-core/playwright@4.14.0",
