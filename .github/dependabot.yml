@@ -1,4 +1,4 @@
-# Same wait as the rule for every dependency: nothing younger than a week. A project takes the new versions when it
+# Same wait as the rule for every dependency: nothing younger than three days. A project takes the new versions when it
 # moves to a release of this repository.
 version: 2
 updates:
@@ -7,7 +7,7 @@ updates:
     schedule:
       interval: weekly
     cooldown:
-      default-days: 7
+      default-days: 3
     commit-message:
       prefix: fix
       include: scope
@@ -18,7 +18,7 @@ updates:
     schedule:
       interval: weekly
     cooldown:
-      default-days: 7
+      default-days: 3
     commit-message:
       prefix: chore
       include: scope
@@ -31,7 +31,7 @@ updates:
     schedule:
       interval: weekly
     cooldown:
-      default-days: 7
+      default-days: 3
     commit-message:
       prefix: fix
       include: scope
@@ -42,7 +42,7 @@ updates:
     schedule:
       interval: weekly
     cooldown:
-      default-days: 7
+      default-days: 3
     commit-message:
       prefix: fix
       include: scope

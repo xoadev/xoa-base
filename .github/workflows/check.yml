@@ -77,11 +77,11 @@ jobs:
       - if: env.GITHUB_RUNNER == 'true'
         run: >-
           make lint ACAIXA_RUNNERS= content-test image-policy-test infra-test infra-summary-test release-test
-          vulnerabilities-test require-test acaixa-test fetch-test
+          vulnerabilities-test actions-test require-test acaixa-test fetch-test
       - if: env.GITHUB_RUNNER != 'true'
         run: >-
           make lint content-test image-policy-test infra-test infra-summary-test release-test
-          vulnerabilities-test require-test acaixa-test fetch-test
+          vulnerabilities-test actions-test require-test acaixa-test fetch-test
 
   # The test site's checks, as a project runs them in its own `make check`. acaixa's runners bring Deno and the
   # browser from the catalog; GitHub's, for a fork, install them.
