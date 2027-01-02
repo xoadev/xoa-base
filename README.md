@@ -184,14 +184,16 @@ before anything it says is taken.
 
 - **Debian's packages**, those of an image's base, are compared with the advisories of their own
   release, which the purl's `distro` says (`debian-12`), and by their source package, which its
-  `upstream` says when it is another: a package of another name without it is not recognised. Only
-  what the release already has a fix for fails, if it is high, critical or has no severity: taking a
-  newer base image, or upgrading the package in it, is the answer. What has no fix yet is said, a
-  line for each package, and starts to fail the day there is one, which the daily check sees; OSV
-  does not say whether Debian plans to fix it. An advisory of Debian's security team (DSA, DLA)
-  counts with the CVEs it names, which are what an exception names too. A release that is not known
-  stops the check, and so does one whose vulnerabilities without a fix OSV no longer has, as
-  Debian 11: an old image would pass for a clean one.
+  `upstream` says, or a component with `arch=source`. In an SBOM that says some, a package without
+  it is its own source; of one that says none, the packages are looked for by their own name and
+  listed in the output, since `libc6` alone finds nothing of glibc's. Only what the release already
+  has a fix for fails, if it is high, critical or has no severity: taking a newer base image, or
+  upgrading the package in it, is the answer. What has no fix yet is said, a line for each package,
+  and starts to fail the day there is one, which the daily check sees; OSV does not say whether
+  Debian plans to fix it. An advisory of Debian's security team (DSA, DLA) counts for what it adds
+  to the CVEs it names, which are what an exception names too. A release that is not known stops the
+  check, and so does one whose vulnerabilities without a fix OSV no longer has, as Debian 11: an old
+  image would pass for a clean one.
 
 - **The network** it needs is `osv-vulnerabilities.storage.googleapis.com`, where the databases are.
   Never open `api.osv.dev` nor `api.deps.dev` to the job: they are the services that are sent the

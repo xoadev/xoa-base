@@ -178,6 +178,13 @@ DATABASES = {
         debian("DSA-9002-1", "team", upstream=["CVE-2026-0106"]),
         debian("DEBIAN-CVE-2026-0107", "minor", fixed="0.1-1", severity=[LOW]),
         debian("DLA-9003-1", "minor", upstream=["CVE-2026-0107"]),
+        # Of two CVEs, the worse one is not in the answer.
+        debian("DEBIAN-CVE-2026-0112", "pair", severity=[LOW]),
+        debian("DEBIAN-CVE-2026-0113", "pair", fixed="0.1-1", severity=[CRITICAL]),
+        debian("DSA-9007-1", "pair", upstream=["CVE-2026-0112", "CVE-2026-0113"]),
+        # Its CVE's own record has no fix.
+        debian("DEBIAN-CVE-2026-0114", "late", fixed=None, severity=[CRITICAL]),
+        debian("DSA-9008-1", "late", upstream=["CVE-2026-0114"]),
         debian("DLA-9004-1", "unheard", upstream=["CVE-2026-0108"]),
         debian("DLA-9005-1", "data"),
         debian("DLA-9006-1", "demo", "11"),
@@ -488,7 +495,7 @@ CASES = {
     "Debian, fixed": (
         {"sboms": [[deb("demo", "2.0-1")]]},
         PASSES,
-        "looked at: 1 Debian:12\nvulnerabilities: OK",
+        "looked at: 1 Debian:12\nlooked for by their own name",
     ),
     **{
         f"Debian's source package, {case}": (
@@ -549,6 +556,21 @@ CASES = {
             "https://osv.dev/vulnerability/DLA-9003-1\nfails: Debian:12 team 1.0-1: DSA-9002-1 (CVSS 9.8)"
         ),
     ),
+    "Debian's security team, on a worse CVE besides": (
+        {"sboms": [[deb("pair")]]},
+        FINDS,
+        "fails: Debian:12 pair 1.0-1: DSA-9007-1 (CVSS 9.8), fixed in 2.0-1",
+    ),
+    "exception of the CVE that Debian's security team adds": (
+        {"sboms": [[deb("pair")]], "config": excepted("CVE-2026-0113")},
+        PASSES,
+        "excepted: Debian:12 pair 1.0-1: DSA-9007-1 (CVSS 9.8)",
+    ),
+    "Debian's security team, with the fix that its CVE does not have": (
+        {"sboms": [[deb("late")]]},
+        FINDS,
+        "fails: Debian:12 late 1.0-1: DSA-9008-1 (CVSS 9.8), fixed in 2.0-1",
+    ),
     "Debian's security team, on a CVE that is not there": (
         {"sboms": [[deb("unheard")]]},
         FINDS,
@@ -563,6 +585,21 @@ CASES = {
         {"sboms": [[deb("demo")]], "config": excepted("CVE-2026-0101")},
         PASSES,
         "excepted: Debian:12 demo 1.0-1: DEBIAN-CVE-2026-0101",
+    ),
+    "Debian without source packages, in one SBOM of two": (
+        {"sboms": [[deb("libdemo1"), deb("apt", "2.0")], [BINARY, deb("tzdata")]]},
+        FINDS,
+        "and not found if it is another: 2 of Debian: apt 2.0, libdemo1 1.0-1\n",
+    ),
+    "Debian with the source packages of another name alone": (
+        {"sboms": [[deb("libclean1", upstream="clean"), deb("tzdata")]]},
+        PASSES,
+        "looked at: 2 Debian:12\nvulnerabilities: OK",
+    ),
+    "two releases of Debian": (
+        {"sboms": [[SOURCE], [deb("demo", distro="trixie")]]},
+        FINDS,
+        "looked at: 1 Debian:12, 1 Debian:13\n",
     ),
     "a point release of Debian": (
         {"sboms": [[deb("demo", distro="debian-12.13")]]},
