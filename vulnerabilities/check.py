@@ -8,10 +8,15 @@ with `scope: excluded`, and what is nested in it, is not shipped and is not look
 - High or critical fails: by the label of GitHub's advisory or, without one, a CVSS of 7 or more.
 - Medium or low is said, and so is what RustSec calls `unmaintained`, `unsound` or `notice` and has no severity.
 - With neither a severity nor such a category it fails: nobody has said that it is minor.
+- In a package of Debian's only what its release has a fix for fails (`debian_fails`): the rest is said, by package. An
+  advisory of its security team's (DSA, DLA) has the severity of the CVEs it names, and is said when it names none.
 
 An exception is an [[IgnoredVulns]] of osv-scanner.toml, with the `id` of the vulnerability or an alias of it, a
 `reason` and an `effectiveUntil`, all three demanded, and it counts through that day, in UTC. They are applied here, and
 osv-scanner is given none.
+
+A package of Debian's is compared by its source package, which its advisories are about, and with those of its release
+alone. A release that is not known, or whose vulnerabilities without a fix OSV does not have, stops the check.
 
 It looks at the ecosystems of ECOSYSTEMS. What is of another one that may have advisories stops the check, rather than
 pass unseen, and so do a purl or a version that are not understood; what is of NOT_LOOKED_AT, or has no purl or no
@@ -43,6 +48,9 @@ from urllib.parse import quote, unquote
 SEMVER = r"v?\d+(\.\d+){0,2}([-+][0-9A-Za-z.+-]*)?"
 # Any text has its place in Maven's order, but for the names that stand for another version.
 MAVEN = r"(?!(latest|release|snapshot|unknown|unspecified)$)[\w.+-]+"
+DEBIAN = r"(\d+:)?\d[\w.+~-]*"
+# The releases that a purl may say by their name.
+DEBIAN_RELEASES = {"bookworm": "12", "trixie": "13", "forky": "14"}
 
 
 class Ecosystem(NamedTuple):
@@ -58,6 +66,12 @@ class Ecosystem(NamedTuple):
 ECOSYSTEMS = {
     "cargo": Ecosystem(
         "crates.io", SEMVER, "pkg:cargo/time@0.1.42", "RUSTSEC-2020-0071"
+    ),
+    "deb": Ecosystem(
+        "Debian",
+        DEBIAN,
+        "pkg:deb/debian/openssl@3.0.14-1~deb12u1?arch=source&distro=debian-12",
+        "DSA-5764-1",
     ),
     "maven": Ecosystem(
         "Maven",
@@ -76,6 +90,8 @@ ECOSYSTEMS = {
 }
 # What is in no ecosystem of OSV's, and GitHub's repositories, where it has advisories of some actions.
 NOT_LOOKED_AT = {"docker", "generic", "github", "oci"}
+# What is added to the severity of what Debian says that has no effect on its package.
+UNIMPORTANT = ", unimportant to Debian"
 GITHUB_LABELS = ["LOW", "MODERATE", "HIGH", "CRITICAL"]
 RUSTSEC_CATEGORIES = {"unmaintained", "unsound", "notice"}
 
@@ -107,21 +123,27 @@ class Package(NamedTuple):
     namespace: str
     name: str
     version: str
+    # Of Debian: its advisories are on one.
+    release: str = ""
 
     @property
     def ecosystem(self):
-        return ECOSYSTEMS[self.type].name
+        """Its ecosystem in OSV's advisories."""
+        name = ECOSYSTEMS[self.type].name
+        return f"{name}:{self.release}" if self.release else name
 
     @property
     def full_name(self):
         """Its name in OSV's advisories."""
+        if self.type == "deb":
+            return self.name
         separator = ":" if self.type == "maven" else "/"
         return separator.join(filter(None, (self.namespace, self.name)))
 
     @property
     def key(self):
         """What tells it from another in osv-scanner's answer."""
-        return self.type, folded(self.type, self.full_name), self.version
+        return self.ecosystem, folded(self.type, self.full_name), self.version
 
     @property
     def component(self):
@@ -130,6 +152,8 @@ class Package(NamedTuple):
             quote(part, safe="/") for part in (self.namespace, self.name) if part
         )
         purl = f"pkg:{self.type}/{path}@{quote(self.version, safe='')}"
+        if self.release:
+            purl += f"?arch=source&distro=debian-{self.release}"
         return {
             "type": "library",
             "name": self.name,
@@ -171,11 +195,41 @@ def split_purl(purl):
     return match[1].lower(), namespace, name, unquote(version or "")
 
 
+def debian_source(purl, namespace, name, version):
+    """The source package, in its release of Debian, of the package [name] that [purl] says.
+
+    >>> libc = "pkg:deb/debian/libc6@2.36-9?arch=amd64&upstream=glibc&distro=debian-12.5"
+    >>> debian_source(libc, "debian", "libc6", "2.36-9")
+    Package(type='deb', namespace='debian', name='glibc', version='2.36-9', release='12')
+    >>> perl = "pkg:deb/debian/perl@5.36.0-7+b1?distro=bookworm&upstream=perl%405.36.0-7"
+    >>> debian_source(perl, "debian", "perl", "5.36.0-7+b1").version
+    '5.36.0-7'
+    """
+    if namespace.lower() != "debian":
+        raise CannotCheck(f"{purl}: of {namespace or 'no distribution'}, not of Debian")
+    query = purl.partition("#")[0].partition("?")[2]
+    qualifiers = {
+        key.lower(): unquote(value)
+        for key, _, value in (field.partition("=") for field in query.split("&"))
+    }
+    distro = qualifiers.get("distro", "").lower().removeprefix("debian-")
+    # A point release's advisories are its release's.
+    numbered = re.fullmatch(r"(\d+)(\.\d+)*", distro, re.ASCII)
+    release = numbered[1] if numbered else DEBIAN_RELEASES.get(distro)
+    if not release:
+        raise CannotCheck(f"{purl}: its release of Debian is not known")
+    source, _, source_version = qualifiers.get("upstream", "").partition("@")
+    source, version = source or name, source_version or version
+    if not re.fullmatch(r"[a-z0-9][a-z0-9+.-]+", source):
+        raise CannotCheck(f"{purl}: not the name of a package of Debian")
+    return Package("deb", "debian", source, version, release)
+
+
 def package_of(component):
     """The package of the SBOM's [component] or, in text, why it is not looked at.
 
     >>> package_of({"name": "The A", "version": "2", "purl": "pkg:npm/%40demo/a@1.0.0"})
-    Package(type='npm', namespace='@demo', name='a', version='1.0.0')
+    Package(type='npm', namespace='@demo', name='a', version='1.0.0', release='')
     >>> package_of({"version": "v1.2-rc.1", "purl": "pkg:cargo/a"}).version, package_of({"purl": "pkg:npm/a"})
     ('1.2.0-rc.1', 'npm without a version')
     >>> package_of({"purl": "pkg:swift/github.com/Demo/A.git@1.0.0"}).full_name
@@ -199,6 +253,16 @@ def package_of(component):
         raise CannotCheck(
             f"pkg:{kind}: not supported yet, and may have advisories: {purl}"
         )
+    version = version or component.get("version") or ""
+    if kind == "deb":
+        package = debian_source(purl, namespace, name, version)
+        if not package.version:
+            return "Debian without a version"
+        if not re.fullmatch(DEBIAN, package.version, re.ASCII):
+            raise CannotCheck(
+                f"{purl}: its version is not understood: {package.version}"
+            )
+        return package
     namespaces = {
         "npm": r"(@[\w.~-]+)?",
         "maven": r"[\w.-]+",
@@ -212,7 +276,6 @@ def package_of(component):
     if kind == "pub":
         # Its registry has them in lower case alone.
         name = name.lower()
-    version = version or component.get("version") or ""
     if kind == "swift":
         # A repository's address, which is the same in any case and with its .git or without it.
         namespace, name = namespace.lower(), name.lower().removesuffix(".git")
@@ -350,7 +413,8 @@ def osv_scanner(sboms, folder, databases, download):
     )
     # It exits 1 both for a finding and for a finding with a database missing: the databases that are there say which.
     found = {file.parent.name for file in databases.glob("*/*/all.zip")}
-    if missing := sorted({p.ecosystem for of_one in sboms for p in of_one} - found):
+    names = {ECOSYSTEMS[p.type].name for of_one in sboms for p in of_one}
+    if missing := sorted(names - found):
         raise CannotCheck(
             f"no database for {', '.join(missing)}", run.stderr.splitlines()
         )
@@ -369,7 +433,8 @@ def osv_scanner(sboms, folder, databases, download):
         for entry in result["packages"]:
             package = entry["package"]
             kind = split_purl(package["purl"])[0]
-            answer[kind, folded(kind, package["name"]), package["version"]] = entry
+            name = folded(kind, package["name"])
+            answer[package["ecosystem"], name, package["version"]] = entry
     for packages, answer in zip(sboms, answers, strict=True):
         if lost := sorted(p for p in packages if p.key not in answer):
             names = ", ".join(f"{p.full_name} {p.version}" for p in lost)
@@ -404,19 +469,33 @@ def fold_names(path, kind):
             archive.writestr(name, json.dumps(advisory))
 
 
-def read_database(path, kind, names):
-    """The advisories in force, in the database [path], on packages of [kind] with [names], folded; every one is read."""
-    advisories = []
+def read_database(path, packages, known):
+    """The advisories in force, in the database [path], on [packages], all of one type, or [known]; every one is read."""
+    on = {p.key[:2] for p in {*packages, known}}
+    advisories, unfixed = [], set()
     with reading(path), zipfile.ZipFile(path) as archive:
         for entry in archive.infolist():
             # Reading one checks its CRC.
             advisory = json.loads(archive.read(entry))
             if not isinstance(advisory["id"], str):
                 raise TypeError(f"{entry.filename} has no id")
-            affected = advisory.get("affected") or []
-            on = {folded(kind, a.get("package", {}).get("name", "")) for a in affected}
-            if on & names and not advisory.get("withdrawn"):
+            if advisory.get("withdrawn"):
+                continue
+            named = [a.get("package", {}) for a in advisory.get("affected") or []]
+            if advisory["id"].startswith("DEBIAN-"):
+                unfixed.update(p.get("ecosystem") for p in named)
+            if on & {
+                (p.get("ecosystem"), folded(known.type, p.get("name", "")))
+                for p in named
+            }:
                 advisories.append(advisory)
+    # Of an old release OSV only keeps what was fixed: a package with no fix would pass for a clean one.
+    if known.type == "deb" and (
+        old := sorted({p.ecosystem for p in packages} - unfixed)
+    ):
+        raise CannotCheck(
+            f"OSV does not have the vulnerabilities without a fix of {', '.join(old)}"
+        )
     return advisories
 
 
@@ -426,16 +505,22 @@ def read_by_osv_scanner(advisories, folder):
     Each goes in a database made for this, whole and affecting a package of its own besides.
     """
     probes = {}
+    namespaces = {"deb": "debian", "maven": "xoa-base", "swift": "xoa-base"}
     for kind, of_kind in advisories.items():
         name = ECOSYSTEMS[kind].name
         path = folder / "databases" / "osv-scalibr" / name / "all.zip"
         path.parent.mkdir(parents=True)
         with zipfile.ZipFile(path, "w") as archive:
             for number, advisory in enumerate(of_kind):
-                namespace = "xoa-base" if kind in ("maven", "swift") else ""
-                probe = Package(kind, namespace, f"xoa-base-probe-{number}", "1.0.0")
+                probe = Package(
+                    kind,
+                    namespaces.get(kind, ""),
+                    f"xoa-base-probe-{number}",
+                    "1.0.0",
+                    "12" if kind == "deb" else "",
+                )
                 probes[probe] = advisory["id"]
-                package = {"ecosystem": name, "name": probe.full_name}
+                package = {"ecosystem": probe.ecosystem, "name": probe.full_name}
                 affected = [
                     *advisory["affected"],
                     {"package": package, "versions": [probe.version]},
@@ -477,8 +562,8 @@ def scan(packages, folder):
     advisories = {}
     for kind in sorted(kinds):
         [path] = databases.glob(f"*/{ECOSYSTEMS[kind].name}/all.zip")
-        names = {p.key[1] for p in {*packages, known[kind]} if p.type == kind}
-        advisories[kind] = read_database(path, kind, names)
+        of_kind = {p for p in packages if p.type == kind}
+        advisories[kind] = read_database(path, of_kind, known[kind])
     probes = folder / "probes"
     probes.mkdir()
     return (
@@ -615,21 +700,74 @@ def fixes(advisories, package):
     return sorted(versions, key=lambda v: ([int(n) for n in re.findall(r"\d+", v)], v))
 
 
+def debian_fails(fails, fixed):
+    """Whether a finding in a package of Debian's fails: [fails] is what its severity says, and [fixed] its release's fixes.
+
+    What Debian has not fixed would stop every release of an image, with nothing that the project can do. It starts to
+    fail the day there is a fix.
+    """
+    return fails and bool(fixed)
+
+
+def debian_groups(entry, scores):
+    """The groups of advisories in osv-scanner's [entry], of a package of Debian's, each with its CVSS.
+
+    An advisory of the security team's is there only when none of the CVEs it names is: with the highest of their
+    [scores], or none if one of them has none, and with None for a CVSS when it names no CVE.
+    """
+    advisories = entry.get("vulnerabilities") or []
+    there = {advisory["id"] for advisory in advisories}
+    for advisory in advisories:
+        cves = [u for u in advisory.get("upstream") or [] if u.startswith("CVE-")]
+        # So that an exception may name the CVE.
+        named = advisory | {
+            "aliases": sorted({*(advisory.get("aliases") or []), *cves})
+        }
+        if advisory["id"].startswith("DEBIAN-"):
+            yield [named], scores[advisory["id"]]
+            continue
+        of_cves = [scores.get(f"DEBIAN-{cve}", "") for cve in cves]
+        if not cves:
+            yield [named], None
+        elif not there & {f"DEBIAN-{cve}" for cve in cves}:
+            yield [named], max(of_cves, key=float) if all(of_cves) else ""
+
+
 def findings_of(package, entry, scores, in_force):
     """The findings of [package] in osv-scanner's [entry]: each vulnerability once, whatever its names.
 
     What the exceptions [in_force] cover of one goes apart from what they do not.
     """
-    for group in entry.get("groups") or []:
-        advisories = [v for v in entry["vulnerabilities"] if v["id"] in group["ids"]]
+    if package.type == "deb":
+        groups = debian_groups(entry, scores)
+    else:
+        groups = (
+            ([v for v in entry["vulnerabilities"] if v["id"] in group["ids"]], None)
+            for group in entry.get("groups") or []
+        )
+    for advisories, score in groups:
         excepted = covered(advisories, in_force)
         for is_excepted in (True, False):
             part = [a for a in advisories if (a["id"] in excepted) == is_excepted]
             if not part:
                 continue
-            level, fails = severity(
-                part, max((scores[a["id"]] for a in part), key=lambda s: float(s or -1))
-            )
+            fixed = fixes(part, package)
+            if package.type != "deb":
+                score = max(
+                    (scores[a["id"]] for a in part), key=lambda s: float(s or -1)
+                )
+                level, fails = severity(part, score)
+            elif score is None:
+                level, fails = "names no vulnerability", False
+            else:
+                level, fails = severity(part, score)
+                fails = debian_fails(fails, fixed)
+                if all(
+                    (a.get("ecosystem_specific") or {}).get("urgency") == "unimportant"
+                    for advisory in part
+                    for a in affected_by(advisory, package)
+                ):
+                    level += UNIMPORTANT
             names = {name for a in part for name in (a["id"], *a.get("aliases", []))}
             # GitHub's advisory gives its name, then RustSec's.
             name = min(
@@ -644,7 +782,7 @@ def findings_of(package, entry, scores, in_force):
                 "version": package.version,
                 "severity": level,
                 "result": "excepted" if is_excepted else "fails" if fails else "said",
-                "fixed": fixes(part, package),
+                "fixed": fixed,
                 "link": link(name),
             }
 
@@ -673,6 +811,41 @@ def say_finding(finding, exceptions, in_force):
             say(f"  exception {name}, {state}: {reason}")
 
 
+def say_unfixed(findings):
+    """Says the [findings] that Debian has no fix for, a line for each package, those with the highest CVSS first.
+
+    What Debian says is unimportant is counted apart, or its CVSS would hide the others'.
+    """
+    packages = {}
+    for finding in findings:
+        which = finding["ecosystem"], finding["package"], finding["version"]
+        packages.setdefault(which, []).append(finding["severity"])
+    lines = []
+    for (ecosystem, name, version), levels in packages.items():
+        important = [level for level in levels if not level.endswith(UNIMPORTANT)]
+        scores = [
+            float(level.removeprefix("CVSS "))
+            for level in important
+            if level.startswith("CVSS ")
+        ]
+        unscored, unimportant = (
+            len(important) - len(scores),
+            len(levels) - len(important),
+        )
+        parts = [
+            f"the highest of CVSS {max(scores)}" if scores else "",
+            f"{unscored} with no severity" if unscored else "",
+            f"{unimportant} unimportant to Debian" if unimportant else "",
+        ]
+        text = (
+            f"said: {ecosystem} {name} {version}: {len(levels)} with no fix: {', '.join(filter(None, parts))}: "
+            f"https://security-tracker.debian.org/tracker/source-package/{quote(name)}"
+        )
+        lines.append((-max(scores, default=0), text))
+    for _, text in sorted(lines):
+        say(text)
+
+
 def check(paths, config, report):
     """Says the findings of the SBOMs in [paths], leaves them in [report] and returns whether any fails."""
     now = datetime.now(UTC)
@@ -694,8 +867,18 @@ def check(paths, config, report):
         ),
         key=lambda f: (f["ecosystem"], f["package"], f["version"], f["id"]),
     )
+    unfixed = [
+        f
+        for f in findings
+        if f["ecosystem"].startswith("Debian:")
+        and f["result"] == "said"
+        and not f["fixed"]
+        and not exceptions.keys() & {f["id"], *f["aliases"]}
+    ]
+    say_unfixed(unfixed)
     for finding in findings:
-        say_finding(finding, exceptions, in_force)
+        if finding not in unfixed:
+            say_finding(finding, exceptions, in_force)
     for advisory in not_compared:
         say(
             f"not compared: {advisory['ecosystem']} {advisory['package']}: {advisory['id']} "

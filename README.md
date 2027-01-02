@@ -110,12 +110,12 @@ prints them.
 osv-scanner downloads the databases of [OSV](https://osv.dev) and compares on the runner, so nobody
 is sent the list of what the project uses. High or critical fails, and so does what nobody has given
 a severity; medium, low and RustSec's `unmaintained`, `unsound` and `notice` are only said. It
-looks at npm, crates.io, Pub, Maven and Swift, by each component's purl. With npm, whose database is
-over 200 MB, it takes some minutes.
+looks at npm, crates.io, Pub, Maven, Swift and Debian, by each component's purl. With npm, whose
+database is over 200 MB, it takes some minutes.
 
 It also fails when it cannot check, and says why: a database missing or damaged, an SBOM with no
 package it can look at, a purl or a version it does not understand, or packages of an ecosystem that
-may have advisories and is not supported yet (PyPI, Debian, Alpine, Go…), which is added to
+may have advisories and is not supported yet (PyPI, Ubuntu, Alpine, Go…), which is added to
 `check.py`, with its tests, when a project needs it. In every run osv-scanner must find a known
 vulnerability of each ecosystem, and show that it reads every advisory on the project's packages,
 before anything it says is taken.
@@ -181,6 +181,17 @@ before anything it says is taken.
   `1.0.0`. A Swift package is its repository's address, whatever its case: one pinned to a branch or
   a commit has no version to compare and counts as such, and one that the project takes from a fork
   or from an address it has moved from is not recognised.
+
+- **Debian's packages**, those of an image's base, are compared with the advisories of their own
+  release, which the purl's `distro` says (`debian-12`), and by their source package, which its
+  `upstream` says when it is another: a package of another name without it is not recognised. Only
+  what the release already has a fix for fails, if it is high, critical or has no severity: taking a
+  newer base image, or upgrading the package in it, is the answer. What has no fix yet is said, a
+  line for each package, and starts to fail the day there is one, which the daily check sees; OSV
+  does not say whether Debian plans to fix it. An advisory of Debian's security team (DSA, DLA)
+  counts with the CVEs it names, which are what an exception names too. A release that is not known
+  stops the check, and so does one whose vulnerabilities without a fix OSV no longer has, as
+  Debian 11: an old image would pass for a clean one.
 
 - **The network** it needs is `osv-vulnerabilities.storage.googleapis.com`, where the databases are.
   Never open `api.osv.dev` nor `api.deps.dev` to the job: they are the services that are sent the
