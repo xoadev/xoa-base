@@ -33,6 +33,7 @@ import tomllib
 import traceback
 import zipfile
 from collections import Counter
+from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import NamedTuple
@@ -66,6 +67,12 @@ ECOSYSTEMS = {
     ),
     "npm": Ecosystem("npm", SEMVER, "pkg:npm/lodash@4.17.15", "GHSA-35jh-r3h4-6jhm"),
     "pub": Ecosystem("Pub", SEMVER, "pkg:pub/http@0.13.2", "GHSA-4rgh-jx4f-qfcq"),
+    "swift": Ecosystem(
+        "SwiftURL",
+        SEMVER,
+        "pkg:swift/github.com/apple/swift-nio-http2@1.19.1",
+        "GHSA-w3f6-pc54-gfw7",
+    ),
 }
 # What is in no ecosystem of OSV's, and GitHub's repositories, where it has advisories of some actions.
 NOT_LOOKED_AT = {"docker", "generic", "github", "oci"}
@@ -120,7 +127,7 @@ class Package(NamedTuple):
     def component(self):
         """It in an SBOM for osv-scanner, which goes by the component's name, and not by the purl's."""
         path = "/".join(
-            quote(part, safe="") for part in (self.namespace, self.name) if part
+            quote(part, safe="/") for part in (self.namespace, self.name) if part
         )
         purl = f"pkg:{self.type}/{path}@{quote(self.version, safe='')}"
         return {
@@ -134,10 +141,12 @@ class Package(NamedTuple):
 def folded(kind, name):
     """The [name] of a package, of that [kind] of purl, as its registry tells it from the others.
 
-    >>> folded("npm", "A_b.c"), folded("cargo", "A_b")
-    ('A_b.c', 'a-b')
+    >>> folded("npm", "A_b.c"), folded("cargo", "A_b"), folded("swift", "github.com/A/b_c")
+    ('A_b.c', 'a-b', 'github.com/a/b_c')
     """
-    return name.lower().replace("_", "-") if kind == "cargo" else name
+    if kind == "cargo":
+        return name.lower().replace("_", "-")
+    return name.lower() if kind == "swift" else name
 
 
 def split_purl(purl):
@@ -169,6 +178,10 @@ def package_of(component):
     Package(type='npm', namespace='@demo', name='a', version='1.0.0')
     >>> package_of({"version": "v1.2-rc.1", "purl": "pkg:cargo/a"}).version, package_of({"purl": "pkg:npm/a"})
     ('1.2.0-rc.1', 'npm without a version')
+    >>> package_of({"purl": "pkg:swift/github.com/Demo/A.git@1.0.0"}).full_name
+    'github.com/demo/a'
+    >>> package_of({"purl": "pkg:swift/github.com/demo/a@" + "4a" * 20})
+    'SwiftURL without a version'
     >>> package_of({"purl": "pkg:npm/a@latest"})
     Traceback (most recent call last):
     check.CannotCheck: pkg:npm/a@latest: its version is not understood: latest
@@ -186,7 +199,11 @@ def package_of(component):
         raise CannotCheck(
             f"pkg:{kind}: not supported yet, and may have advisories: {purl}"
         )
-    namespaces = {"npm": r"(@[\w.~-]+)?", "maven": r"[\w.-]+"}
+    namespaces = {
+        "npm": r"(@[\w.~-]+)?",
+        "maven": r"[\w.-]+",
+        "swift": r"[\w.-]+(:\d+)?(/[\w.~-]+)+",
+    }
     if not (
         re.fullmatch(namespaces.get(kind, ""), namespace, re.ASCII)
         and re.fullmatch(r"[\w.~!'()*-]+", name, re.ASCII)
@@ -196,6 +213,12 @@ def package_of(component):
         # Its registry has them in lower case alone.
         name = name.lower()
     version = version or component.get("version") or ""
+    if kind == "swift":
+        # A repository's address, which is the same in any case and with its .git or without it.
+        namespace, name = namespace.lower(), name.lower().removesuffix(".git")
+        # What is pinned to a branch or a commit has the commit's hash, which no advisory's range can be compared with.
+        if re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", version):
+            version = ""
     if not version:
         return f"{ECOSYSTEMS[kind].name} without a version"
     if not re.fullmatch(ECOSYSTEMS[kind].version, version, re.ASCII | re.IGNORECASE):
@@ -354,26 +377,46 @@ def osv_scanner(sboms, folder, databases, download):
     return answers
 
 
-def read_database(path, kind, names):
-    """The advisories in force, in the database [path], on packages of [kind] with [names], folded; every one is read."""
-    advisories = []
+@contextmanager
+def reading(path):
+    """Any error while the database [path] is read is that it is damaged."""
     try:
-        with zipfile.ZipFile(path) as archive:
-            for entry in archive.infolist():
-                # Reading one checks its CRC.
-                advisory = json.loads(archive.read(entry))
-                if not isinstance(advisory["id"], str):
-                    raise TypeError(f"{entry.filename} has no id")
-                affected = advisory.get("affected") or []
-                on = {
-                    folded(kind, a.get("package", {}).get("name", "")) for a in affected
-                }
-                if on & names and not advisory.get("withdrawn"):
-                    advisories.append(advisory)
+        yield
     except Exception as error:
         raise CannotCheck(
             f"the database for {path.parent.name} is damaged: {error!r}"
         ) from error
+
+
+def fold_names(path, kind):
+    """Leaves the names of the database [path], of packages of [kind], folded: osv-scanner takes them as written."""
+    with reading(path):
+        with zipfile.ZipFile(path) as archive:
+            advisories = {
+                e.filename: json.loads(archive.read(e)) for e in archive.infolist()
+            }
+        for advisory in advisories.values():
+            for affected in advisory.get("affected") or []:
+                if package := affected.get("package"):
+                    package["name"] = folded(kind, package["name"])
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, advisory in advisories.items():
+            archive.writestr(name, json.dumps(advisory))
+
+
+def read_database(path, kind, names):
+    """The advisories in force, in the database [path], on packages of [kind] with [names], folded; every one is read."""
+    advisories = []
+    with reading(path), zipfile.ZipFile(path) as archive:
+        for entry in archive.infolist():
+            # Reading one checks its CRC.
+            advisory = json.loads(archive.read(entry))
+            if not isinstance(advisory["id"], str):
+                raise TypeError(f"{entry.filename} has no id")
+            affected = advisory.get("affected") or []
+            on = {folded(kind, a.get("package", {}).get("name", "")) for a in affected}
+            if on & names and not advisory.get("withdrawn"):
+                advisories.append(advisory)
     return advisories
 
 
@@ -389,7 +432,7 @@ def read_by_osv_scanner(advisories, folder):
         path.parent.mkdir(parents=True)
         with zipfile.ZipFile(path, "w") as archive:
             for number, advisory in enumerate(of_kind):
-                namespace = "xoa-base" if kind == "maven" else ""
+                namespace = "xoa-base" if kind in ("maven", "swift") else ""
                 probe = Package(kind, namespace, f"xoa-base-probe-{number}", "1.0.0")
                 probes[probe] = advisory["id"]
                 package = {"ecosystem": name, "name": probe.full_name}
@@ -415,8 +458,15 @@ def scan(packages, folder):
     kinds = {package.type for package in packages}
     known = {kind: package_of({"purl": ECOSYSTEMS[kind].known}) for kind in kinds}
     databases = folder / "databases"
+    download = True
+    if "swift" in kinds:
+        # Downloaded apart, to be changed before the comparison; the rest too, which a second download would undo.
+        osv_scanner([set(known.values())], folder, databases, download)
+        download = False
+        [path] = databases.glob(f"*/{ECOSYSTEMS['swift'].name}/all.zip")
+        fold_names(path, "swift")
     safeguard, answer = osv_scanner(
-        [set(known.values()), packages], folder, databases, download=True
+        [set(known.values()), packages], folder, databases, download
     )
     for kind, package in known.items():
         groups = safeguard[package.key].get("groups") or []
