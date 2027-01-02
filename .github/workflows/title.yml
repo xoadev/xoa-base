@@ -1,5 +1,6 @@
 # The pull request's title is a Conventional Commit: the squash makes it the commit on main, which convco reads for
-# the next version. A project calls it by SHA from its pull request workflow, `edited` included:
+# the next version. A project calls it by SHA from a workflow with nothing else, `edited` included: with other jobs in
+# it, each edit of the description would run them again or, skipped, may leave the pull request blocked:
 #
 #   on:
 #     pull_request:

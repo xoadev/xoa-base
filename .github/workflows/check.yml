@@ -2,14 +2,13 @@
 # workflows a project calls, on acaixa's runners (.acaixa/runners.toml). A fork's pull request never runs there (the
 # dispatcher refuses it): it takes GitHub's runners, where the lint installs its tools with .github/actions/linters, as
 # a public project's job does. Run by hand with `github-runners`, any branch takes GitHub's runners too, which tests
-# that path without a fork.
+# that path without a fork. The title is pull-request.yml's.
 name: check
 
 on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, edited, reopened, synchronize]
   workflow_dispatch:
     inputs:
       github-runners:
@@ -21,21 +20,11 @@ permissions:
   contents: read
 
 concurrency:
-  # An edit of the description runs the title only, in a group of its own, so it never cancels a full run.
-  group: check-${{ github.ref }}-${{ github.event.action == 'edited' && 'title' || 'all' }}
+  group: check-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  title:
-    uses: ./.github/workflows/title.yml
-    with:
-      runner: >-
-        ${{ (github.event.pull_request.head.repo.fork || inputs.github-runners) && '"ubuntu-latest"'
-          || '["xoa-1g-1cpu"]' }}
-
   lint:
-    # Editing the description re-runs the workflow for the title only.
-    if: github.event.action != 'edited'
     runs-on: >-
       ${{ (github.event.pull_request.head.repo.fork || inputs.github-runners) && 'ubuntu-latest'
         || fromJSON('["xoa-3g-2cpu"]') }}
@@ -97,8 +86,6 @@ jobs:
   # The test site's checks, as a project runs them in its own `make check`. acaixa's runners bring Deno and the
   # browser from the catalog; GitHub's, for a fork, install them.
   web:
-    # Editing the description re-runs the workflow for the title only.
-    if: github.event.action != 'edited'
     runs-on: >-
       ${{ fromJSON((github.event.pull_request.head.repo.fork || inputs.github-runners) && '"ubuntu-latest"'
         || '["xoa-3g-2cpu"]') }}
@@ -119,8 +106,6 @@ jobs:
       - run: make web-test WEB=test/site
 
   image:
-    # Editing the description re-runs the workflow for the title only.
-    if: github.event.action != 'edited'
     uses: ./.github/workflows/image.yml
     with:
       target: image-test
@@ -132,8 +117,6 @@ jobs:
       qemu: ${{ github.event.pull_request.head.repo.fork == true || inputs.github-runners == true }}
 
   infra:
-    # Editing the description re-runs the workflow for the title only.
-    if: github.event.action != 'edited'
     uses: ./.github/workflows/infra.yml
     with:
       directory: test/infra

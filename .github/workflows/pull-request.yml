@@ -1,0 +1,21 @@
+# The title of every pull request, again when it is edited. In a workflow of its own: in check.yml, a run for the title
+# alone left the other jobs skipped, and the pull request blocked with its checks green.
+name: pull-request
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pull-request-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # main requires its check by name, `title / title`.
+  title:
+    uses: ./.github/workflows/title.yml
+    with:
+      runner: ${{ github.event.pull_request.head.repo.fork && '"ubuntu-latest"' || '["xoa-1g-1cpu"]' }}
