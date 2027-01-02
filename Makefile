@@ -24,7 +24,7 @@ include container/image.mk
 INFRA := test/infra
 include infra/infra.mk
 
-.PHONY: check lint test format acaixa-test content-test fetch-test web-test image-policy-test image-test infra-test infra-summary-test require-test require-missing require-old
+.PHONY: check lint test format acaixa-test content-test fetch-test web-test image-policy-test image-test infra-test infra-summary-test release-test require-test require-missing require-old
 
 check: lint test ## Everything CI runs but the image check, which needs Docker
 	@echo "check: OK"
@@ -38,7 +38,7 @@ format: md-format yaml-format shell-format python-format ## Format the Markdown,
 	@deno fmt test/*.ts
 	@cd $(CHECKS_WEB) && deno fmt
 
-test: content-test web-test image-policy-test infra-test infra-summary-test require-test acaixa-test ## The website's checks over the test site, the image policy over the test Dockerfiles, the plan check, xoa-require and acaixa-lint
+test: content-test web-test image-policy-test infra-test infra-summary-test release-test require-test acaixa-test ## The website's checks over the test site, the image policy over the test Dockerfiles, the plan check, the release's commit, xoa-require and acaixa-lint
 
 infra-test: ## plan_destroys.py's doctests, a destroying plan stopping infra-apply, and INFRA_VARIABLES reaching the plan as they are
 	$(INFRA_REQUIRE_PYTHON)
@@ -60,6 +60,9 @@ infra-summary-test: ## The plan in the run's summary on check and apply, a sensi
 	: > "$$tmp/infra/main.tf" && { ! run destroys apply; } && grep -q 'will be destroyed' "$$tmp/destroys" || \
 	{ echo "infra-summary: a summary is not what it should be" >&2; tail -n +1 "$$tmp"/changes "$$tmp"/applied "$$tmp"/empty "$$tmp"/destroys >&2; exit 1; }
 	@echo "infra-summary: OK"
+
+release-test: ## release.yml's draft step publishes the draft's commit, and with `commit` refuses another one
+	@test/release/draft.sh
 
 require-test: ## xoa-require says which tool is missing or too old, and how to get it
 	@for case in "missing:is not in the PATH" "old:is older than 999.0.0"; do \

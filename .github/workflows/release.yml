@@ -28,8 +28,18 @@
 #         attestations: write # store a public repository's attestations
 #       uses: xoadev/xoa-base/.github/workflows/release.yml@<sha> # vX.Y.Z
 #       with:
+#         commit: ${{ github.sha }}
 #         build: release-files
 #         publish: ${{ inputs.publish }}
+#
+# The draft may not be at the commit the release was launched on: release-draft.yml's last run failed, or this release
+# took its place in the concurrency group they share, where only one run waits. With `commit`, which the caller gives as
+# github.sha, `what` then fails before anything is built; without it, what is published is the draft's commit, whichever
+# it is. A project whose own jobs test github.sha before the release, which `needs:` them, passes it: otherwise they may
+# have tested another commit than the one published.
+#
+# When a release fails after `what`, run its failed jobs again: the version and the commit stay the ones `what` read.
+# When it fails in `what` or before, run all its jobs again, or launch it again if main has moved since.
 #
 # What comes after publishing (a deploy, a store) is the project's own job, `needs: release`, which reads the
 # published `tag`, `version` and `sha` from this workflow's outputs.
@@ -43,6 +53,12 @@ on:
         description: The tag's prefix of the draft to publish
         type: string
         default: v
+      commit:
+        description: >-
+          The commit the draft must be at, or nothing is built nor published: the caller's github.sha; empty, whichever
+          the draft is at
+        type: string
+        default: ""
       build:
         description: >-
           The make target, with its own variables if any (`pack PACK=system`), that builds the artifact into
@@ -134,6 +150,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PREFIX: ${{ inputs.tag-prefix || 'v' }}
+          COMMIT: ${{ inputs.commit }}
           # Run by hand here, a workflow_call's inputs are not there at all, and null == false in an expression:
           # `format('{0}', input) != 'false'` is what tells an input left out from one set to false.
           PUBLISH: ${{ format('{0}', inputs.publish) != 'false' }}
@@ -154,6 +171,11 @@ jobs:
           version=${tag#"$PREFIX"}
           if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$sha" =~ ^[0-9a-f]{40}$ ]]; then
             echo "::error title=Draft::the draft is '$tag' at '$sha', not $PREFIX<X.Y.Z> at a commit" >&2
+            exit 1
+          fi
+          if [[ -n "$COMMIT" && "$sha" != "$COMMIT" ]]; then
+            echo "::error title=Draft at another commit::the draft $tag is at $sha, and this release is of $COMMIT:" \
+              "wait for release-draft, or run it again if it failed or was cancelled, and launch the release again" >&2
             exit 1
           fi
           printf 'tag=%s\nversion=%s\nsha=%s\n' "$tag" "$version" "$sha" >> "$GITHUB_OUTPUT"
