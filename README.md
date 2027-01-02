@@ -162,6 +162,9 @@ fails when it cannot check: a database missing, or an SBOM with no package it ca
   effectiveUntil = 2027-06-30
   ```
 
+- **Debian's own notices** (DSA, DLA) carry no severity, so each one fails, even beside the CVE it
+  repeats, which may carry one: an SBOM that lists Debian's packages will meet them.
+
 - **What it does not see** is what the SBOM does not list: a library compiled into a binary, code
   copied into the repository, the base image when the SBOM is only of the project's dependencies.
   Nor what the SBOM marks as not shipped (`scope: excluded`), nor a package with no version or of an
