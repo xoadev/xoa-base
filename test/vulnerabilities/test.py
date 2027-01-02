@@ -128,16 +128,8 @@ DATABASES = {
     "Pub": [
         advisory(
             "GHSA-4rgh-jx4f-qfcq", "Pub", "http", fixed="0.13.3", **labelled("MODERATE")
-        )
-    ],
-    "PyPI": [
-        advisory(
-            "GHSA-8q59-q68h-6hv4",
-            "PyPI",
-            "pyyaml",
-            fixed="5.4",
-            **labelled("CRITICAL"),
-        )
+        ),
+        advisory("DEMO-2026-0007", "Pub", "lowx", severity=[CRITICAL]),
     ],
 }
 
@@ -229,11 +221,6 @@ CASES = {
         },
         FINDS,
         f"fails: Maven {LOG4J} 2.14.0: GHSA-jfh8-c2jp-5v3q (critical)",
-    ),
-    "PyPI": (
-        {"sboms": [[component("pypi", "PyYAML", "5.1")]]},
-        FINDS,
-        "fails: PyPI PyYAML 5.1: GHSA-8q59-q68h-6hv4 (critical)",
     ),
     "Pub": (
         {"sboms": [[component("pub", "http", "0.13.0")]]},
@@ -337,6 +324,24 @@ CASES = {
         FINDS,
         "fails: npm @demo/high 1.0.0",
     ),
+    "a name of Pub in capitals": (
+        {"sboms": [[component("pub", "LowX")]]},
+        FINDS,
+        "fails: Pub lowx 1.0.0: DEMO-2026-0007 (CVSS 9.8)",
+    ),
+    "versions of Maven that are none": (
+        {
+            "sboms": [
+                [
+                    CLEAN,
+                    component("maven", "demo/train", "unknown"),
+                    component("maven", "demo/train", "SNAPSHOT"),
+                ]
+            ]
+        },
+        CANNOT,
+        "0.json: 2 packages cannot be looked at",
+    ),
     "a version that is not understood": (
         {"sboms": [[CLEAN, component("npm", "@demo/high", "latest")]]},
         CANNOT,
@@ -356,6 +361,11 @@ CASES = {
         {"sboms": [[CLEAN, component("deb", "debian/openssl", "3.0.1-1")]]},
         CANNOT,
         "| pkg:deb: not supported yet",
+    ),
+    "PyPI": (
+        {"sboms": [[CLEAN, component("pypi", "demo", "1.0.0+cu118")]]},
+        CANNOT,
+        "| pkg:pypi: not supported yet",
     ),
     "Alpine and Go": (
         {

@@ -40,12 +40,8 @@ from urllib.parse import quote, unquote
 
 # Those that osv-scanner compares: it takes for 0, or for something else, what it cannot read.
 SEMVER = r"v?\d+(\.\d+){0,2}([-+][0-9A-Za-z.+-]*)?"
-PEP_440 = (
-    r"v?(\d+!)?\d+(\.\d+)*([-_.]?(a|b|c|rc|alpha|beta|pre|preview)[-_.]?\d*)?"
-    r"(-\d+|[-_.]?(post|rev|r)[-_.]?\d*)?([-_.]?dev[-_.]?\d*)?(\+[a-z0-9]+([-_.][a-z0-9]+)*)?"
-)
 # Any text has its place in Maven's order, but for the names that stand for another version.
-MAVEN = r"(?!(latest|release|unspecified)$)[\w.+-]+"
+MAVEN = r"(?!(latest|release|snapshot|unknown|unspecified)$)[\w.+-]+"
 
 
 class Ecosystem(NamedTuple):
@@ -70,7 +66,6 @@ ECOSYSTEMS = {
     ),
     "npm": Ecosystem("npm", SEMVER, "pkg:npm/lodash@4.17.15", "GHSA-35jh-r3h4-6jhm"),
     "pub": Ecosystem("Pub", SEMVER, "pkg:pub/http@0.13.2", "GHSA-4rgh-jx4f-qfcq"),
-    "pypi": Ecosystem("PyPI", PEP_440, "pkg:pypi/pyyaml@5.3", "GHSA-8q59-q68h-6hv4"),
 }
 # What is in no ecosystem of OSV's, and GitHub's repositories, where it has advisories of some actions.
 NOT_LOOKED_AT = {"docker", "generic", "github", "oci"}
@@ -139,11 +134,9 @@ class Package(NamedTuple):
 def folded(kind, name):
     """The [name] of a package, of that [kind] of purl, as its registry tells it from the others.
 
-    >>> folded("npm", "A_b.c"), folded("cargo", "A_b"), folded("pypi", "A_b.c")
-    ('A_b.c', 'a-b', 'a-b-c')
+    >>> folded("npm", "A_b.c"), folded("cargo", "A_b")
+    ('A_b.c', 'a-b')
     """
-    if kind == "pypi":
-        return re.sub(r"[-_.]+", "-", name).lower()
     return name.lower().replace("_", "-") if kind == "cargo" else name
 
 
@@ -199,6 +192,9 @@ def package_of(component):
         and re.fullmatch(r"[\w.~!'()*-]+", name, re.ASCII)
     ):
         raise CannotCheck(f"{purl}: not the name of a package of {kind}")
+    if kind == "pub":
+        # Its registry has them in lower case alone.
+        name = name.lower()
     version = version or component.get("version") or ""
     if not version:
         return f"{ECOSYSTEMS[kind].name} without a version"
