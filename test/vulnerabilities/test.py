@@ -25,12 +25,14 @@ CRITICAL = {"type": "CVSS_V3", "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:
 
 
 def advisory(name, ecosystem, package, aliases=(), fixed="2.0.0", **more):
-    """An advisory [name] of [package], fixed in [fixed]; [more] goes in it, but `informational`, in what it affects."""
-    events = [{"introduced": "0"}, {"fixed": fixed}]
+    """An advisory [name] of [package], fixed in [fixed] or, without one, not fixed; [more] goes in it, but `informational` and `urgency`, in what it affects."""
+    events = [{"introduced": "0"}, *([{"fixed": fixed}] if fixed else [])]
     affected = {
         "package": {"ecosystem": ecosystem, "name": package},
         "ranges": [{"type": "ECOSYSTEM", "events": events}],
     }
+    if "urgency" in more:
+        affected["ecosystem_specific"] = {"urgency": more.pop("urgency")}
     if "informational" in more:
         affected["database_specific"] = {"informational": more.pop("informational")}
     return {
@@ -46,6 +48,19 @@ def labelled(label):
     return {"database_specific": {"severity": label}}
 
 
+def debian(name, package="demo", release="12", fixed="2.0-1", **more):
+    """An advisory of Debian's: a CVE, which names itself, or one of its security team's, on the CVEs of `upstream`."""
+    if name.startswith("DEBIAN-"):
+        more["upstream"] = [name.removeprefix("DEBIAN-")]
+    return advisory(name, f"Debian:{release}", package, fixed=fixed, **more)
+
+
+def both(cve, *ons):
+    """One advisory on what each of [ons], of the same [cve], affects."""
+    return cve | {"affected": [affected for on in ons for affected in on["affected"]]}
+
+
+LOW = {"type": "CVSS_V3", "score": "CVSS:3.1/AV:L/AC:H/PR:H/UI:R/S:U/C:L/I:N/A:N"}
 LOG4J = "org.apache.logging.log4j:log4j-core"
 # The first of each is the real one that check.py must find before it says anything.
 DATABASES = {
@@ -131,6 +146,64 @@ DATABASES = {
         ),
         advisory("DEMO-2026-0007", "Pub", "lowx", severity=[CRITICAL]),
     ],
+    "Debian": [
+        debian(
+            "DSA-5764-1",
+            "openssl",
+            fixed="3.0.14-1~deb12u2",
+            upstream=["CVE-2024-6119", "DEBIAN-CVE-2024-6119"],
+        ),
+        debian("DEBIAN-CVE-2026-0101", severity=[CRITICAL]),
+        # Counted with the CVE it names.
+        debian("DSA-9001-1", upstream=["CVE-2026-0101", "DEBIAN-CVE-2026-0101"]),
+        debian("DEBIAN-CVE-2026-0102", "unfixed", fixed=None, severity=[CRITICAL]),
+        debian("DEBIAN-CVE-2026-0103", "unfixed", fixed=None),
+        debian("DEBIAN-CVE-2026-0109", "unfixed", fixed=None, severity=[LOW]),
+        debian(
+            "DEBIAN-CVE-2026-0110",
+            "trifle",
+            fixed=None,
+            severity=[CRITICAL],
+            urgency="unimportant",
+        ),
+        debian("DEBIAN-CVE-2026-0104", "unscored"),
+        # Fixed in a release and not in the other.
+        both(
+            debian("DEBIAN-CVE-2026-0105", "halfway", severity=[CRITICAL]),
+            debian("DEBIAN-CVE-2026-0105", "halfway"),
+            debian("DEBIAN-CVE-2026-0105", "halfway", "13", fixed=None),
+        ),
+        # Of the security team's alone: its CVEs say that they do not affect the version.
+        debian("DEBIAN-CVE-2026-0106", "team", fixed="0.1-1", severity=[CRITICAL]),
+        debian("DSA-9002-1", "team", upstream=["CVE-2026-0106"]),
+        debian("DEBIAN-CVE-2026-0107", "minor", fixed="0.1-1", severity=[LOW]),
+        debian("DLA-9003-1", "minor", upstream=["CVE-2026-0107"]),
+        # Of two CVEs, the worse one is not in the answer.
+        debian("DEBIAN-CVE-2026-0112", "pair", severity=[LOW]),
+        debian("DEBIAN-CVE-2026-0113", "pair", fixed="0.1-1", severity=[CRITICAL]),
+        debian("DSA-9007-1", "pair", upstream=["CVE-2026-0112", "CVE-2026-0113"]),
+        # Its CVE's own record has no fix.
+        debian("DEBIAN-CVE-2026-0114", "late", fixed=None, severity=[CRITICAL]),
+        debian("DSA-9008-1", "late", upstream=["CVE-2026-0114"]),
+        debian("DLA-9004-1", "unheard", upstream=["CVE-2026-0108"]),
+        debian("DLA-9005-1", "data"),
+        debian("DLA-9006-1", "demo", "11"),
+    ],
+    "SwiftURL": [
+        advisory(
+            "GHSA-w3f6-pc54-gfw7",
+            "SwiftURL",
+            "github.com/apple/swift-nio-http2",
+            fixed="1.19.2",
+            **labelled("HIGH"),
+        ),
+        advisory(
+            "DEMO-2026-0008",
+            "SwiftURL",
+            "github.com/Demo/Kit",
+            severity=[CRITICAL],
+        ),
+    ],
 }
 
 
@@ -144,6 +217,18 @@ def component(kind, name, version="1.0.0", **more):
     }
 
 
+def deb(name, version="1.0-1", distro="debian-12", upstream=""):
+    """A package of Debian's, with the source package [upstream] when it is another."""
+    purl = f"pkg:deb/debian/{name}@{version}?arch=amd64&distro={distro}"
+    purl += f"&upstream={upstream}" if upstream else ""
+    return {"type": "library", "name": name, "version": version, "purl": purl}
+
+
+# The ways that an SBOM says a source package: one tool's has the first, another's the second, and sbomer's both.
+SOURCE = deb("demo") | {
+    "purl": "pkg:deb/debian/demo@1.0-1?arch=source&distro=debian-12"
+}
+BINARY = deb("libdemo1", "3:9.0-1", upstream="demo%401.0-1")
 HIGH = component("npm", "@demo/high")
 MEDIUM = component("npm", "medium")
 OLD = component("cargo", "old")
@@ -227,6 +312,48 @@ CASES = {
         PASSES,
         "said: Pub http 0.13.0: GHSA-4rgh-jx4f-qfcq (medium)",
     ),
+    "Swift": (
+        {"sboms": [[component("swift", "github.com/apple/swift-nio-http2", "1.19.0")]]},
+        FINDS,
+        "fails: SwiftURL github.com/apple/swift-nio-http2 1.19.0: GHSA-w3f6-pc54-gfw7 (high), fixed in 1.19.2",
+    ),
+    "Swift, fixed, with another ecosystem": (
+        {
+            "sboms": [
+                [CLEAN, component("swift", "github.com/apple/swift-nio-http2", "1.20")]
+            ]
+        },
+        PASSES,
+        "looked at: 1 SwiftURL, 1 npm\nvulnerabilities: OK",
+    ),
+    "a Swift repository in another case and with its .git": (
+        {"sboms": [[component("swift", "github.com/demo/KIT.git", "v1.0.0")]]},
+        FINDS,
+        "fails: SwiftURL github.com/demo/kit 1.0.0: DEMO-2026-0008 (CVSS 9.8), fixed in 2.0.0",
+    ),
+    "a Swift package at a commit": (
+        {"sboms": [[CLEAN, component("swift", "github.com/demo/kit", "4a" * 20)]]},
+        PASSES,
+        "could not be looked at: 1 SwiftURL without a version",
+    ),
+    "a Swift package by its name alone": (
+        {"sboms": [[CLEAN, component("swift", "kit")]]},
+        CANNOT,
+        "| pkg:swift/kit@1.0.0: not the name of a package of swift",
+    ),
+    "no database for Swift": (
+        {"sboms": [[component("swift", "github.com/demo/kit")]], "databases": {}},
+        CANNOT,
+        "no database for SwiftURL",
+    ),
+    "a damaged database for Swift": (
+        {
+            "sboms": [[component("swift", "github.com/demo/kit")]],
+            "databases": {"SwiftURL": archive(DATABASES["SwiftURL"][0], "{")},
+        },
+        CANNOT,
+        "the database for SwiftURL is damaged",
+    ),
     "high in the second SBOM": (
         {"sboms": [[CLEAN], [HIGH]]},
         FINDS,
@@ -286,9 +413,9 @@ CASES = {
         "fails: npm @demo/high 1.0.0",
     ),
     "Debian in capitals": (
-        {"sboms": [[CLEAN, {"name": "x", "purl": "PKG:deb/debian/openssl@3.0.1-1"}]]},
-        CANNOT,
-        "| pkg:deb: not supported yet",
+        {"sboms": [[deb("demo") | {"purl": "PKG:DEB/Debian/demo@1.0-1?distro=12"}]]},
+        FINDS,
+        "fails: Debian:12 demo 1.0-1: DEBIAN-CVE-2026-0101",
     ),
     "not a purl": (
         {"sboms": [[CLEAN, HIGH | {"purl": "npm/@demo/high@1.0.0"}]]},
@@ -357,10 +484,152 @@ CASES = {
         PASSES,
         "not compared: npm vague: DEMO-2026-0005 does not say which versions",
     ),
-    "Debian": (
-        {"sboms": [[CLEAN, component("deb", "debian/openssl", "3.0.1-1")]]},
+    "Debian, with the advisory of its security team": (
+        {"sboms": [[CLEAN, deb("demo")]]},
+        FINDS,
+        (
+            "fails: Debian:12 demo 1.0-1: DEBIAN-CVE-2026-0101 (CVSS 9.8), fixed in 2.0-1: "
+            "https://osv.dev/vulnerability/DEBIAN-CVE-2026-0101\nlooked at: 1 Debian:12, 1 npm\n"
+        ),
+    ),
+    "Debian, fixed": (
+        {"sboms": [[deb("demo", "2.0-1")]]},
+        PASSES,
+        "looked at: 1 Debian:12\nlooked for by their own name",
+    ),
+    **{
+        f"Debian's source package, {case}": (
+            {"sboms": [components]},
+            FINDS,
+            (
+                "fails: Debian:12 demo 1.0-1: DEBIAN-CVE-2026-0101 (CVSS 9.8), fixed in 2.0-1: "
+                "https://osv.dev/vulnerability/DEBIAN-CVE-2026-0101\nlooked at: 1 Debian:12\n"
+            ),
+        )
+        for case, components in {
+            "by `upstream`": [BINARY, deb("libdemo2", upstream="demo")],
+            "as a component": [SOURCE],
+            "in both ways": [SOURCE, BINARY, deb("demo")],
+        }.items()
+    },
+    "Debian with no fix": (
+        {"sboms": [[deb("unfixed"), deb("libunfixed1", upstream="unfixed")]]},
+        PASSES,
+        (
+            "said: Debian:12 unfixed 1.0-1: 3 with no fix: the highest of CVSS 9.8, 1 with no severity: "
+            "https://security-tracker.debian.org/tracker/source-package/unfixed\nlooked at: 1 "
+        ),
+    ),
+    "Debian with no fix and unimportant, after the others": (
+        {"sboms": [[deb("trifle"), deb("unfixed")]]},
+        PASSES,
+        (
+            "source-package/unfixed\nsaid: Debian:12 trifle 1.0-1: 1 with no fix: 1 unimportant to Debian: "
+            "https://security-tracker.debian.org/"
+        ),
+    ),
+    "Debian with no fix and excepted": (
+        {"sboms": [[deb("unfixed")]], "config": excepted("CVE-2026-0102")},
+        PASSES,
+        "excepted: Debian:12 unfixed 1.0-1: DEBIAN-CVE-2026-0102",
+    ),
+    "Debian with no severity": (
+        {"sboms": [[deb("unscored")]]},
+        FINDS,
+        "fails: Debian:12 unscored 1.0-1: DEBIAN-CVE-2026-0104 (no severity)",
+    ),
+    "a CVE fixed in this release of Debian": (
+        {"sboms": [[deb("halfway")]]},
+        FINDS,
+        "fails: Debian:12 halfway 1.0-1: DEBIAN-CVE-2026-0105 (CVSS 9.8), fixed in 2.0-1",
+    ),
+    "a CVE fixed in another release of Debian": (
+        {"sboms": [[deb("halfway", distro="trixie")]]},
+        PASSES,
+        "said: Debian:13 halfway 1.0-1: 1 with no fix: the highest of CVSS 9.8",
+    ),
+    "Debian's security team, by its CVE's severity": (
+        {"sboms": [[deb("team"), deb("minor")]]},
+        FINDS,
+        (
+            "said: Debian:12 minor 1.0-1: DLA-9003-1 (CVSS 1.8), fixed in 2.0-1: "
+            "https://osv.dev/vulnerability/DLA-9003-1\nfails: Debian:12 team 1.0-1: DSA-9002-1 (CVSS 9.8)"
+        ),
+    ),
+    "Debian's security team, on a worse CVE besides": (
+        {"sboms": [[deb("pair")]]},
+        FINDS,
+        "fails: Debian:12 pair 1.0-1: DSA-9007-1 (CVSS 9.8), fixed in 2.0-1",
+    ),
+    "exception of the CVE that Debian's security team adds": (
+        {"sboms": [[deb("pair")]], "config": excepted("CVE-2026-0113")},
+        PASSES,
+        "excepted: Debian:12 pair 1.0-1: DSA-9007-1 (CVSS 9.8)",
+    ),
+    "Debian's security team, with the fix that its CVE does not have": (
+        {"sboms": [[deb("late")]]},
+        FINDS,
+        "fails: Debian:12 late 1.0-1: DSA-9008-1 (CVSS 9.8), fixed in 2.0-1",
+    ),
+    "Debian's security team, on a CVE that is not there": (
+        {"sboms": [[deb("unheard")]]},
+        FINDS,
+        "fails: Debian:12 unheard 1.0-1: DLA-9004-1 (no severity)",
+    ),
+    "Debian's security team, on no CVE": (
+        {"sboms": [[deb("data")]]},
+        PASSES,
+        "said: Debian:12 data 1.0-1: DLA-9005-1 (names no vulnerability), fixed in 2.0-1",
+    ),
+    "exception of a CVE in Debian": (
+        {"sboms": [[deb("demo")]], "config": excepted("CVE-2026-0101")},
+        PASSES,
+        "excepted: Debian:12 demo 1.0-1: DEBIAN-CVE-2026-0101",
+    ),
+    "Debian without source packages, in one SBOM of two": (
+        {"sboms": [[deb("libdemo1"), deb("apt", "2.0")], [BINARY, deb("tzdata")]]},
+        FINDS,
+        "and not found if it is another: 2 of Debian: apt 2.0, libdemo1 1.0-1\n",
+    ),
+    "Debian with the source packages of another name alone": (
+        {"sboms": [[deb("libclean1", upstream="clean"), deb("tzdata")]]},
+        PASSES,
+        "looked at: 2 Debian:12\nvulnerabilities: OK",
+    ),
+    "two releases of Debian": (
+        {"sboms": [[SOURCE], [deb("demo", distro="trixie")]]},
+        FINDS,
+        "looked at: 1 Debian:12, 1 Debian:13\n",
+    ),
+    "a point release of Debian": (
+        {"sboms": [[deb("demo", distro="debian-12.13")]]},
+        FINDS,
+        "fails: Debian:12 demo 1.0-1",
+    ),
+    "Debian without its release": (
+        {"sboms": [[CLEAN, component("deb", "debian/demo", "1.0-1")]]},
         CANNOT,
-        "| pkg:deb: not supported yet",
+        "| pkg:deb/debian/demo@1.0-1: its release of Debian is not known",
+    ),
+    "an old release of Debian": (
+        {"sboms": [[deb("clean", distro="debian-11")]]},
+        CANNOT,
+        "OSV does not have the vulnerabilities without a fix of Debian:11",
+    ),
+    "a release of Debian that is not there": (
+        {"sboms": [[deb("demo"), deb("demo", distro="debian-99")]]},
+        CANNOT,
+        "OSV does not have the vulnerabilities without a fix of Debian:99",
+    ),
+    "a version that is not Debian's": (
+        {"sboms": [[deb("demo", "latest")]]},
+        CANNOT,
+        "its version is not understood: latest",
+    ),
+    "Ubuntu": (
+        {"sboms": [[CLEAN, component("deb", "ubuntu/demo", "1.0-1")]]},
+        CANNOT,
+        "| pkg:deb/ubuntu/demo@1.0-1: of ubuntu, not of Debian",
     ),
     "PyPI": (
         {"sboms": [[CLEAN, component("pypi", "demo", "1.0.0+cu118")]]},
