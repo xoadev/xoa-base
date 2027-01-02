@@ -19,7 +19,7 @@ it: a change goes here, and the project moves to the release that brings it.
 
 **The CI names the commit**, in the `uses:` lines of the workflows that call this repository's
 workflows or actions, with its version beside it, which Dependabot's `github-actions` ecosystem
-moves, with the same week's cooldown as everything else. For an image,
+moves, with the same three days' cooldown as everything else. For an image,
 `.github/workflows/image.yml`:
 
 ```yaml
