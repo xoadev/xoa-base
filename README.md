@@ -8,6 +8,7 @@ credentials.
 | `website/`   | A static Lume site; what it checks, in `website/mod.ts` and `a11y.ts`     |
 | `container/` | A container image; what it checks, in `container/image.mk` and `image.sh` |
 | `infra/`     | A project's infrastructure in OpenTofu; its targets, in `infra/infra.mk`  |
+| `vulnerabilities/` | Known vulnerabilities in what an SBOM lists, in `vulnerabilities/check.py` |
 | `lint/`      | The linters any repository may need, one `.mk` each                       |
 | `base.mk`    | What every Makefile shares: bash with pipefail and `make help`            |
 
@@ -104,6 +105,85 @@ a provider: one input per provider, Google Cloud's today. `apply` and `check` le
 run's summary, in a code block cut at GitHub's limit, with sensitive values masked as OpenTofu
 prints them.
 
+**`vulnerabilities/`**: a project whose releases carry CycloneDX SBOMs, in JSON, includes
+`vulnerabilities/vulnerabilities.mk` and runs `make vulnerabilities-check` with one or more of them.
+osv-scanner downloads the databases of [OSV](https://osv.dev) and compares on the runner, so nobody
+is sent the list of what the project uses. High or critical fails, and so does what nobody has given
+a severity; medium, low and RustSec's `unmaintained`, `unsound` and `notice` are only said. It
+looks at npm, crates.io, Pub and Maven, by each component's purl. With npm, whose database is
+over 200 MB, it takes some minutes.
+
+It also fails when it cannot check, and says why: a database missing or damaged, an SBOM with no
+package it can look at, a purl or a version it does not understand, or packages of an ecosystem that
+may have advisories and is not supported yet (PyPI, Debian, Alpine, Go…), which is added to
+`check.py`, with its tests, when a project needs it. In every run osv-scanner must find a known
+vulnerability of each ecosystem, and show that it reads every advisory on the project's packages,
+before anything it says is taken.
+
+- **Before a release**, in the target that builds it, once its SBOM is made. `release.yml`'s build
+  installs no tool: where its runner does not bring osv-scanner, as GitHub's do not, a job of the
+  project's that the release `needs` makes the SBOM and checks it.
+
+  ```make
+  release-files: release/myapp.cdx.json
+  	@$(MAKE) --no-print-directory vulnerabilities-check VULNERABILITIES_SBOMS=release/myapp.cdx.json
+  ```
+
+- **Every day**, on the SBOMs of the last release, since what was clean when it was published may
+  not be today:
+
+  ```yaml
+  name: vulnerabilities
+  on:
+    schedule:
+      - cron: "23 5 * * *"
+    workflow_dispatch:
+  permissions:
+    contents: read
+  jobs:
+    check:
+      runs-on: ubuntu-latest
+      timeout-minutes: 20
+      steps:
+        - uses: actions/checkout@<sha> # vX.Y.Z
+          with:
+            persist-credentials: false
+        - uses: xoadev/xoa-base/.github/actions/osv-scanner@<sha> # vX.Y.Z
+        - env:
+            GH_TOKEN: ${{ github.token }}
+          run: |
+            gh release download --pattern '*.cdx.json' --dir build/sboms
+            make vulnerabilities-check VULNERABILITIES_SBOMS="$(echo build/sboms/*.cdx.json)"
+  ```
+
+  `build/vulnerabilities.json` holds the `findings`, and in `not_compared` the advisories on its
+  packages that do not say which versions they affect, in a stable order: the same ones give the
+  same file, so a workflow that keeps the day before's speaks only of what is new. When the check
+  could not be made there is no file.
+
+- **An exception** goes in the project's `osv-scanner.toml`, with a reason and a date, both
+  demanded. It counts through that day, in UTC, and no more:
+
+  ```toml
+  [[IgnoredVulns]]
+  id = "GHSA-xxxx-xxxx-xxxx"
+  reason = "only on Windows, where this does not run"
+  effectiveUntil = 2027-06-30
+  ```
+
+- **What it does not see** is what the SBOM does not list: a library compiled into a binary, code
+  copied into the repository, the base image when the SBOM is only of the project's dependencies.
+  Nor what the SBOM marks as not shipped (`scope: excluded`). What is in no
+  ecosystem of OSV's (`pkg:generic`, an image), what has no purl or no version, and `pkg:github`,
+  where OSV has advisories of some actions, are not looked at either: they are counted and said. And
+  an advisory that does not say which versions it affects matches none: it is said too, and does not
+  fail. One of Maven's that only lists versions is compared as they are written: `1.0` is not its
+  `1.0.0`.
+
+- **The network** it needs is `osv-vulnerabilities.storage.googleapis.com`, where the databases are.
+  Never open `api.osv.dev` nor `api.deps.dev` to the job: they are the services that are sent the
+  list, and closed, no option nor change of osv-scanner can send it.
+
 **Releases**: `release-draft.yml`, on every push to `main`, rewrites the draft of the next version
 that convco reads in the Conventional Commits, and `release.yml`, from a `workflow_dispatch`,
 publishes it, alone or with what the project's make target builds: its first lines are the contract.
@@ -138,6 +218,7 @@ the agent's `main` changes every project's agent at once. Its first lines are th
 
 `make help` lists the targets and what each checks; CI runs `make check` across its jobs, plus
 `fetch-test` and `image-test`. Beyond Deno, `make infra-summary-test` needs OpenTofu,
+`make vulnerabilities-test` needs osv-scanner, Python 3.11 and openssl,
 `make image-test` needs Docker with buildx and QEMU, and `make fetch-test` needs this commit on
 GitHub (`XOA_BASE_TEST=<sha>` for another). `acaixa-lint` and `acaixa-test` need acaixa, which only
 acaixa's runners have: elsewhere `make check ACAIXA_RUNNERS=` skips both, as CI does on GitHub's

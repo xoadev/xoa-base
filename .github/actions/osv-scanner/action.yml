@@ -1,0 +1,37 @@
+# osv-scanner, which vulnerabilities/vulnerabilities.mk runs, on a runner that does not bring it: GitHub's. On acaixa's
+# runners it comes from acaixa's catalog, and then this does nothing. Called by SHA:
+#
+#   - uses: xoadev/xoa-base/.github/actions/osv-scanner@<sha> # vX.Y.Z
+#
+# The download is checked against its sha256, the one the release's osv-scanner_SHA256SUMS lists. The step adds to
+# GITHUB_PATH a folder of the runner's own, never a value from the event: zizmor's github-env is ignored there.
+name: XOA osv-scanner
+description: Install the osv-scanner xoa-base's vulnerabilities.mk needs, at a pinned version
+
+runs:
+  using: composite
+  steps:
+    - name: osv-scanner
+      shell: bash
+      run: | # zizmor: ignore[github-env]
+        if command -v osv-scanner > /dev/null; then exit 0; fi
+        case "$(uname -s)-$(uname -m)" in
+          Linux-x86_64)
+            file=osv-scanner_linux_amd64
+            sha256=57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f
+            ;;
+          Linux-aarch64)
+            file=osv-scanner_linux_arm64
+            sha256=883a9bd165b837e92a745ec87d7a307d663420009f553d1a78415a399a7d63fc
+            ;;
+          *)
+            echo "::error::no osv-scanner here for $(uname -s) on $(uname -m)"
+            exit 1
+            ;;
+        esac
+        mkdir -p "$RUNNER_TEMP/osv-scanner"
+        curl -fsSL --proto '=https' -o "$RUNNER_TEMP/osv-scanner/osv-scanner" \
+          "https://github.com/google/osv-scanner/releases/download/v2.8.1/$file"
+        echo "$sha256  $RUNNER_TEMP/osv-scanner/osv-scanner" | sha256sum -c --quiet
+        chmod 0755 "$RUNNER_TEMP/osv-scanner/osv-scanner"
+        echo "$RUNNER_TEMP/osv-scanner" >> "$GITHUB_PATH"
