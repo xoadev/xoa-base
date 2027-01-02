@@ -107,8 +107,12 @@ prints them.
 **Releases**: `release-draft.yml`, on every push to `main`, rewrites the draft of the next version
 that convco reads in the Conventional Commits, and `release.yml`, from a `workflow_dispatch`,
 publishes it, alone or with what the project's make target builds: its first lines are the contract.
-An artifact signed with a key of the project's (an APK's keystore) names the GitHub environment
-that holds it, `environment`, which only `main` should take: the build reads its secrets as files.
+With `commit: ${{ github.sha }}` it publishes only the commit it was launched on, and fails before
+building when the draft is at another one: wait for `release-draft`, or run it again if it failed or
+was cancelled, and launch the release again. When a release fails after its `what` job, run its
+failed jobs again; when it fails in `what` or before, all of them. An artifact signed with a key of
+the project's (an APK's keystore) names the GitHub environment that holds it, `environment`, which
+only `main` should take: the build reads its secrets as files.
 A project that releases several things calls both with a `tag-prefix` each.
 
 **Runners**: every job runs on GitHub's `ubuntu-latest` unless the project names its own, as JSON
