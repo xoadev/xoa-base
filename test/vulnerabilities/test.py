@@ -131,6 +131,21 @@ DATABASES = {
         ),
         advisory("DEMO-2026-0007", "Pub", "lowx", severity=[CRITICAL]),
     ],
+    "SwiftURL": [
+        advisory(
+            "GHSA-w3f6-pc54-gfw7",
+            "SwiftURL",
+            "github.com/apple/swift-nio-http2",
+            fixed="1.19.2",
+            **labelled("HIGH"),
+        ),
+        advisory(
+            "DEMO-2026-0008",
+            "SwiftURL",
+            "github.com/Demo/Kit",
+            severity=[CRITICAL],
+        ),
+    ],
 }
 
 
@@ -226,6 +241,48 @@ CASES = {
         {"sboms": [[component("pub", "http", "0.13.0")]]},
         PASSES,
         "said: Pub http 0.13.0: GHSA-4rgh-jx4f-qfcq (medium)",
+    ),
+    "Swift": (
+        {"sboms": [[component("swift", "github.com/apple/swift-nio-http2", "1.19.0")]]},
+        FINDS,
+        "fails: SwiftURL github.com/apple/swift-nio-http2 1.19.0: GHSA-w3f6-pc54-gfw7 (high), fixed in 1.19.2",
+    ),
+    "Swift, fixed, with another ecosystem": (
+        {
+            "sboms": [
+                [CLEAN, component("swift", "github.com/apple/swift-nio-http2", "1.20")]
+            ]
+        },
+        PASSES,
+        "looked at: 1 SwiftURL, 1 npm\nvulnerabilities: OK",
+    ),
+    "a Swift repository in another case and with its .git": (
+        {"sboms": [[component("swift", "github.com/demo/KIT.git", "v1.0.0")]]},
+        FINDS,
+        "fails: SwiftURL github.com/demo/kit 1.0.0: DEMO-2026-0008 (CVSS 9.8), fixed in 2.0.0",
+    ),
+    "a Swift package at a commit": (
+        {"sboms": [[CLEAN, component("swift", "github.com/demo/kit", "4a" * 20)]]},
+        PASSES,
+        "could not be looked at: 1 SwiftURL without a version",
+    ),
+    "a Swift package by its name alone": (
+        {"sboms": [[CLEAN, component("swift", "kit")]]},
+        CANNOT,
+        "| pkg:swift/kit@1.0.0: not the name of a package of swift",
+    ),
+    "no database for Swift": (
+        {"sboms": [[component("swift", "github.com/demo/kit")]], "databases": {}},
+        CANNOT,
+        "no database for SwiftURL",
+    ),
+    "a damaged database for Swift": (
+        {
+            "sboms": [[component("swift", "github.com/demo/kit")]],
+            "databases": {"SwiftURL": archive(DATABASES["SwiftURL"][0], "{")},
+        },
+        CANNOT,
+        "the database for SwiftURL is damaged",
     ),
     "high in the second SBOM": (
         {"sboms": [[CLEAN], [HIGH]]},

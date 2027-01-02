@@ -110,7 +110,7 @@ prints them.
 osv-scanner downloads the databases of [OSV](https://osv.dev) and compares on the runner, so nobody
 is sent the list of what the project uses. High or critical fails, and so does what nobody has given
 a severity; medium, low and RustSec's `unmaintained`, `unsound` and `notice` are only said. It
-looks at npm, crates.io, Pub and Maven, by each component's purl. With npm, whose database is
+looks at npm, crates.io, Pub, Maven and Swift, by each component's purl. With npm, whose database is
 over 200 MB, it takes some minutes.
 
 It also fails when it cannot check, and says why: a database missing or damaged, an SBOM with no
@@ -178,7 +178,9 @@ before anything it says is taken.
   where OSV has advisories of some actions, are not looked at either: they are counted and said. And
   an advisory that does not say which versions it affects matches none: it is said too, and does not
   fail. One of Maven's that only lists versions is compared as they are written: `1.0` is not its
-  `1.0.0`.
+  `1.0.0`. A Swift package is its repository's address, whatever its case: one pinned to a branch or
+  a commit has no version to compare and counts as such, and one that the project takes from a fork
+  or from an address it has moved from is not recognised.
 
 - **The network** it needs is `osv-vulnerabilities.storage.googleapis.com`, where the databases are.
   Never open `api.osv.dev` nor `api.deps.dev` to the job: they are the services that are sent the
