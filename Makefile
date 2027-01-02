@@ -27,7 +27,7 @@ include infra/infra.mk
 # A project's target, over the SBOMs that vulnerabilities-test makes up.
 include vulnerabilities/vulnerabilities.mk
 
-.PHONY: check lint test format acaixa-test content-test fetch-test web-test image-policy-test image-test infra-test infra-summary-test release-test vulnerabilities-test require-test require-missing require-old
+.PHONY: check lint test format acaixa-test content-test fetch-test web-test image-policy-test image-test infra-test infra-summary-test release-test vulnerabilities-test actions-test require-test require-missing require-old
 
 check: lint test ## Everything CI runs but the image check, which needs Docker
 	@echo "check: OK"
@@ -41,7 +41,7 @@ format: md-format yaml-format shell-format python-format ## Format the Markdown,
 	@deno fmt test/*.ts
 	@cd $(CHECKS_WEB) && deno fmt
 
-test: content-test web-test image-policy-test infra-test infra-summary-test release-test vulnerabilities-test require-test acaixa-test ## The website's checks over the test site, the image policy over the test Dockerfiles, the plan check, the release's commit, the vulnerabilities', xoa-require and acaixa-lint
+test: content-test web-test image-policy-test infra-test infra-summary-test release-test vulnerabilities-test actions-test require-test acaixa-test ## The website's checks over the test site, the image policy over the test Dockerfiles, the plan check, the release's commit, the vulnerabilities', actions-lint's wait, xoa-require and acaixa-lint
 
 infra-test: ## plan_destroys.py's doctests, a destroying plan stopping infra-apply, and INFRA_VARIABLES reaching the plan as they are
 	$(INFRA_REQUIRE_PYTHON)
@@ -70,6 +70,20 @@ release-test: ## release.yml's draft step publishes the draft's commit, and with
 vulnerabilities-test: ## check.py's doctests and its cases, over made-up SBOMs and databases and with nothing else to reach
 	@python3 -m doctest vulnerabilities/check.py
 	@python3 test/vulnerabilities/test.py
+
+# A project in build/ would be given this repository's configuration.
+actions-test: ## actions-lint takes a wait of three days and not of two, and a project's own configuration before lint/zizmor.yml
+	@tmp=$$(mktemp -d) && trap 'rm -rf "$$tmp"' EXIT && git init -q "$$tmp" && mkdir -p "$$tmp/.github/workflows" && \
+	printf 'include $(CURDIR)/base.mk\ninclude $(CURDIR)/lint/actions.mk\n' > "$$tmp/Makefile" && \
+	printf '%s\n' 'name: x' 'on: push' 'permissions: {}' 'concurrency: x' 'jobs:' '  x:' '    runs-on: ubuntu-latest' \
+	  '    steps:' '      - run: "true"' > "$$tmp/.github/workflows/x.yml" && \
+	lint() { printf '%s\n' 'version: 2' 'updates:' '  - package-ecosystem: npm' '    directory: /' '    schedule:' \
+	  '      interval: weekly' '    cooldown:' "      default-days: $$1" > "$$tmp/.github/dependabot.yml"; \
+	  out=$$($(MAKE) --no-print-directory -C "$$tmp" actions-lint 2>&1); } && \
+	refused() { ! lint "$$1" && grep -q 'insufficient default-days' <<< "$$out"; } && \
+	{ lint 3 && refused 2 && echo 'rules: {}' > "$$tmp/.github/zizmor.yml" && refused 3 && lint 7; } || \
+	{ echo "actions: the wait is not the one of the configuration: $$out" >&2; exit 1; }
+	@echo "actions: OK"
 
 require-test: ## xoa-require says which tool is missing or too old, and how to get it
 	@for case in "missing:is not in the PATH" "old:is older than 999.0.0"; do \

@@ -3,7 +3,7 @@ rules:
   # `uses: ./` is this checkout's own reusable workflow or action, the code under test; `$/` would add nothing.
   self-repository:
     disable: true
-  # The wait of .github/dependabot.yml, which zizmor wants of a week by default.
+  # As in lint/zizmor.yml, which is for the projects with no configuration of their own.
   dependabot-cooldown:
     config:
       days: 3
