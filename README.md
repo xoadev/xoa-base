@@ -156,9 +156,10 @@ says is taken.
             make vulnerabilities-check VULNERABILITIES_SBOMS="$(echo build/sboms/*.cdx.json)"
   ```
 
-  `build/vulnerabilities.json` holds the findings in a stable order: the same ones give the same
-  file, so a workflow that keeps the day before's speaks only of what is new. When the check could
-  not be made there is no file.
+  `build/vulnerabilities.json` holds the `findings`, and in `not_compared` the advisories on its
+  packages that do not say which versions they affect, in a stable order: the same ones give the
+  same file, so a workflow that keeps the day before's speaks only of what is new. When the check
+  could not be made there is no file.
 
 - **An exception** goes in the project's `osv-scanner.toml`, with a reason and a date, both
   demanded. It counts through that day, in UTC, and no more:
@@ -175,7 +176,8 @@ says is taken.
   Nor what the SBOM marks as not shipped (`scope: excluded`). What is in no
   ecosystem of OSV's (`pkg:generic`, an image), what has no purl or no version, and `pkg:github`,
   where OSV has advisories of some actions, are not looked at either: they are counted and said. And
-  an advisory that does not say which versions it affects matches none: it is said too.
+  an advisory that does not say which versions it affects matches none: it is said too, and does not
+  fail.
 
 - **The network** it needs is `osv-vulnerabilities.storage.googleapis.com`, where the databases are.
   Never open `api.osv.dev` nor `api.deps.dev` to the job: they are the services that are sent the

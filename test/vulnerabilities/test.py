@@ -674,11 +674,17 @@ def main():
             OLD,
             component("npm", "scored"),
             component("cargo", "holed"),
+            component("npm", "vague"),
         ]
         *_, one = run(folder, environment, [everything])
         *_, other = run(folder, environment, [everything[::-1], everything])
-        if one != other or len(json.loads(one)) != len(everything):
+        if one != other:
             sys.exit("vulnerabilities: the same findings gave another file")
+        ids = {
+            key: [e["id"] for e in entries] for key, entries in json.loads(one).items()
+        }
+        if len(ids["findings"]) != 5 or ids["not_compared"] != ["DEMO-2026-0005"]:
+            sys.exit(f"vulnerabilities: the report holds {ids}")
     print("vulnerabilities: every case OK")
 
 

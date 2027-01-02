@@ -442,6 +442,11 @@ def scan(packages, folder):
     )
 
 
+def link(advisory):
+    """The page of the [advisory] with that id."""
+    return f"https://osv.dev/vulnerability/{quote(advisory)}"
+
+
 def affected_by(advisory, package):
     """What [advisory] says of [package], whichever its version."""
     for affected in advisory.get("affected") or []:
@@ -454,7 +459,7 @@ def affected_by(advisory, package):
 
 def without_versions(advisories, packages):
     """The [advisories], by type of purl, that are on one of [packages] and do not say which versions: none matches."""
-    return sorted(
+    found = sorted(
         {
             (package.ecosystem, package.full_name, advisory["id"])
             for package in packages
@@ -467,6 +472,10 @@ def without_versions(advisories, packages):
             )
         }
     )
+    return [
+        {"id": i, "ecosystem": ecosystem, "package": name, "link": link(i)}
+        for ecosystem, name, i in found
+    ]
 
 
 def covered(advisories, exceptions):
@@ -590,7 +599,7 @@ def findings_of(package, entry, scores, in_force):
                 "severity": level,
                 "result": "excepted" if is_excepted else "fails" if fails else "said",
                 "fixed": fixes(part, package),
-                "link": f"https://osv.dev/vulnerability/{quote(name)}",
+                "link": link(name),
             }
 
 
@@ -629,7 +638,7 @@ def check(paths, config, report):
         packages |= of_one
         others |= others_of_one
     with tempfile.TemporaryDirectory() as folder:
-        answer, scores, unusable = scan(packages, Path(folder).resolve())
+        answer, scores, not_compared = scan(packages, Path(folder).resolve())
 
     findings = sorted(
         (
@@ -641,10 +650,10 @@ def check(paths, config, report):
     )
     for finding in findings:
         say_finding(finding, exceptions, in_force)
-    for ecosystem, name, advisory in unusable:
+    for advisory in not_compared:
         say(
-            f"not compared: {ecosystem} {name}: {advisory} does not say which versions it affects: "
-            f"https://osv.dev/vulnerability/{quote(advisory)}"
+            f"not compared: {advisory['ecosystem']} {advisory['package']}: {advisory['id']} "
+            f"does not say which versions it affects: {advisory['link']}"
         )
     named = {name for f in findings for name in (f["id"], *f["aliases"])}
     for name in sorted(exceptions.keys() - named):
@@ -654,7 +663,8 @@ def check(paths, config, report):
         say(f"could not be looked at: {counted(others.values())}")
 
     report.parent.mkdir(parents=True, exist_ok=True)
-    report.write_text(json.dumps(findings, indent=2) + "\n")
+    left = {"findings": findings, "not_compared": not_compared}
+    report.write_text(json.dumps(left, indent=2) + "\n")
     return any(finding["result"] == "fails" for finding in findings)
 
 
