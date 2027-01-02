@@ -26,9 +26,9 @@
     "npm:esbuild@0.28.0": "0.28.0",
     "npm:html-validate@11.16.1": "11.16.1",
     "npm:lightningcss-wasm@1.32.0": "1.32.0",
-    "npm:markdown-it-attrs@4.5.0": "4.5.0_markdown-it@14.1.1",
+    "npm:markdown-it-attrs@4.5.0": "4.5.0_markdown-it@14.3.3",
     "npm:markdown-it-deflist@3.0.0": "3.0.0",
-    "npm:markdown-it@14.1.1": "14.1.1",
+    "npm:markdown-it@14.3.3": "14.3.3",
     "npm:playwright@1.65.1": "1.65.1",
     "npm:stylelint-config-recommended@18.0.0": "18.0.0_stylelint@17.16.0",
     "npm:stylelint-config-standard@40.0.0": "40.0.0_stylelint@17.16.0",
@@ -658,8 +658,8 @@
     "js-tokens@4.0.0": {
       "integrity": "sha512-RdJUflcE3cUzKiMqQgsCu06FPu9UdIJO0beYbPhHN4k6apgJtifcoCtT9bcxOpYBtpD2kCM6Sbzg4CausW/PKQ=="
     },
-    "js-yaml@4.3.2": {
-      "integrity": "sha512-SFNOvSJ+Dgf/9An904Yx+CgSlIPCkIpao4qo51lpee25TIRejdH3rhR4EZMGoNx3/TP3O+wzWuiTFl4sqbltzA==",
+    "js-yaml@4.3.3": {
+      "integrity": "sha512-Ba8qCsNXxvfnGJyExbqwstn5IFwq8XC2HkzWmJasttDy0B+wDPhZ6CfwcSpSUcgjChic8VBPQG0yumFhofT0rQ==",
       "dependencies": [
         "argparse"
       ],
@@ -698,7 +698,7 @@
         "uc.micro"
       ]
     },
-    "markdown-it-attrs@4.5.0_markdown-it@14.1.1": {
+    "markdown-it-attrs@4.5.0_markdown-it@14.3.3": {
       "integrity": "sha512-dsuEyK/MDAYsdZLDIaDAQXz5+gP0AAbJ4ZjOSB0w+ZGe4lLbzyCgGg0LApC6j9zUK2F+2SA9VkzXfyNG9hL/8g==",
       "dependencies": [
         "markdown-it"
@@ -707,8 +707,8 @@
     "markdown-it-deflist@3.0.0": {
       "integrity": "sha512-OxPmQ/keJZwbubjiQWOvKLHwpV2wZ5I3Smc81OjhwbfJsjdRrvD5aLTQxmZzzePeO0kbGzAo3Krk4QLgA8PWLg=="
     },
-    "markdown-it@14.1.1": {
-      "integrity": "sha512-BuU2qnTti9YKgK5N+IeMubp14ZUKUUw7yeJbkjtosvHiP0AZ5c8IAgEMk79D0eC8F23r4Ac/q8cAIFdm2FtyoA==",
+    "markdown-it@14.3.3": {
+      "integrity": "sha512-L//tDAkjTjJCU6pBUSBTgs3Kg4InVaZuUZog/b6V12UKhcDQ7S78877ibbCanRExwPuYP1CZD7Gd2dxSy1GXRg==",
       "dependencies": [
         "argparse",
         "entities",
@@ -1081,6 +1081,7 @@
       "jsr:@std/jsonc@1.0.3",
       "npm:@axe-core/playwright@4.14.0",
       "npm:html-validate@11.16.1",
+      "npm:markdown-it@14.3.3",
       "npm:playwright@1.65.1",
       "npm:stylelint-config-recommended@18.0.0",
       "npm:stylelint-config-standard@40.0.0",

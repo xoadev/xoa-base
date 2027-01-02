@@ -38,6 +38,10 @@ the plugin imports every module:
 
 - The modules share the site's `lume/`, so the site's Lume is theirs too.
 
+- Lume 3.2.5 names markdown-it 14.1.1, which has known vulnerabilities. Deno reads only the site's
+  own `deno.json`, so each site moves it there, in its `imports`, and takes the line out with the
+  Lume that names 14.3.3 or later: `"npm:markdown-it@14.1.1": "npm:markdown-it@14.3.3"`.
+
 - Dependabot moves the site's own JSR and npm dependencies with its `deno` ecosystem over the site's
   folder, and the commit of `xoa-web/` with `github-actions`, through the workflows (the plugin
   fails a build whose `deno.json` is left behind). Lume comes from `deno.land/x`, which Dependabot
